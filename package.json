@@ -4,6 +4,24 @@
   "private": true,
   "type": "module",
   "description": "Local-first visual workflow engine with step checkpoints and idempotency keys",
+  "keywords": [
+    "workflow-engine",
+    "durable-execution",
+    "idempotency",
+    "sqlite",
+    "checkpointing",
+    "react-flow",
+    "fault-injection",
+    "typescript"
+  ],
+  "homepage": "https://github.com/rknishanth152-lgtm/stepledger#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rknishanth152-lgtm/stepledger.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rknishanth152-lgtm/stepledger/issues"
+  },
   "workspaces": [
     "server",
     "mock",
