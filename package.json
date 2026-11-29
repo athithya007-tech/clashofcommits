@@ -1,0 +1,32 @@
+{
+  "name": "stepledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first visual workflow engine with step checkpoints and idempotency keys",
+  "workspaces": [
+    "server",
+    "mock",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n mock,api,web -c magenta,blue,green \"npm:dev:mock\" \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:mock": "tsx mock/src/server.ts",
+    "dev:api": "tsx server/src/api.ts",
+    "dev:web": "npm run dev -w web",
+    "worker": "tsx server/src/worker.ts",
+    "test": "npm test -w server",
+    "typecheck": "tsc -p server/tsconfig.json",
+    "reset": "tsx scripts/reset.ts",
+    "verify": "tsx scripts/verify.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "concurrently": "^10.0.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0"
+  }
+}
