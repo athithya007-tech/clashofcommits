@@ -28,8 +28,6 @@
 
 ---
 
-> Built for **Clash of Commits** (IEEE RAS VIT Chennai) — Track *Web & Applications*, **PS-WEB-02: Build Your Own Unbreakable Task Automation Engine**.
-
 ## ✦ Why
 
 Automation tools love the happy path. The interesting moment is when the process dies **after** the ticket was created but **before** the engine wrote that down. Retry blindly and the customer gets two tickets; give up and the order is stuck.
