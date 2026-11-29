@@ -317,6 +317,7 @@ export const ExternalWorldResponse = z.object({
     rejected: z.number().int(),
   }),
   duplicatesBlocked: z.number().int(),
+  ticketIds: z.array(z.string()).optional(),
   recent: z.array(MockRequestLog).optional(),
 });
 export type ExternalWorldResponse = z.infer<typeof ExternalWorldResponse>;
