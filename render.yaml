@@ -1,0 +1,16 @@
+# Render Blueprint: one free Node web service runs the whole demo.
+# The launcher (scripts/start.ts) starts the mock services and the API, the API spawns the
+# killable worker process, and the Studio + /api are served on Render's $PORT.
+# The filesystem is ephemeral on the free plan: every boot starts from a clean demo database.
+services:
+  - type: web
+    name: stepledger
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/worker/status
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
