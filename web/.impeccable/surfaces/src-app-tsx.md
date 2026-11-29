@@ -2,31 +2,30 @@
 version: 1
 slug: "src-app-tsx"
 primary_target: "src/App.tsx"
-related_targets: ["src/components/TopBar.tsx","src/components/StepNode.tsx","src/components/WorkflowCanvas.tsx"]
+related_targets: ["src/components/TopBar.tsx","src/components/StepNode.tsx","src/components/WorkflowCanvas.tsx","src/components/InspectorDrawer.tsx","src/components/BottomDrawer.tsx","src/components/RecoveryBanner.tsx","src/components/DemoArtifacts.tsx","src/components/CheckpointEdge.tsx"]
 ---
 
-# Studio (web/src/App.tsx)
+# Studio (web/src/App.tsx) — Obsidian Carbon
 
-Scope: the single Studio screen (SPEC.md §9), desktop ≥1280 px. Mode: Operate. Build path: code-led (Operate surface).
+Scope: the single Studio screen, desktop ≥1280 px, verified at 1280×800. Mode: Operate. Build path: code-led. Replacement world for the Precision Ledger Workbench (light); all data bindings, polling and backend unchanged.
 
-Audience and job: the presenter drives Demo 1 and Demo 2 live while judges watch a projector; judges must read step state, PID handoff and "nothing ran twice" from the back of the room. Task: run an order, break it (kill worker, outages), restart, and see recovery proven.
-
-Constraints: UI renders API responses only (no derived engine state); polling 500 ms run / 1000 ms worker + external world; @xyflow/react 12; Prompt 6 covers canvas, nodes, top bar; drawers, chaos controls and banner land in Prompt 7.
+Audience and job: indie SaaS founders, event organizers and hackathon judges on a projector; the presenter runs Demo 1 and Demo 2. Read in five seconds which steps were reused, retried or deduped, which PID recovered, and that the external world holds exactly one of each artifact.
 
 ## Direction contract
 
-THESIS: A ledger you can read from the back of the room. Each step is an entry whose execution count, key and provenance are the headline; the category default (a pastel flowchart with tiny status dots and a dashboard of metric cards) is refused.
+THESIS: A public-launch durable-execution console: obsidian surfaces where the pipeline glows only with state, and the external world appears as crisp paper receipts on a dark tray — the one light material, so the proof is the brightest thing on screen. Refuses the light prototype look, border soup, stat-pill rows and pill fatigue.
 
-OWN-WORLD: Light-neutral workbench: #F8FAFC canvas with #E2E8F0 dot grid, white panels, 1 px #E2E8F0 hairlines, ink #0F172A / #475569. Inter for UI, JetBrains Mono for keys, PIDs, epochs, counts and logs. Colour strictly encodes state (§9 palette); full borders and tints, never side bars, never gradients, never cards for chrome.
+OWN-WORLD: #09090B canvas with a faint central radial ambient and rgba(255,255,255,0.06) micro dot grid; #0E0E11 chrome; #141418 cards with an inset top specular highlight and deep shadow; rgba(255,255,255,0.08) hairlines; #FAFAFA/#A1A1AA text; Inter + JetBrains Mono tabular-nums. Luminous 400-step state hues (cyan #22D3EE, violet #A78BFA, amber #FBBF24, emerald #34D399, cobalt #60A5FA, crimson #F87171, fuchsia #E879F9) as 3px accent bars, dots and translucent tags. Paper receipts #FAFAF9 with #18181B ink.
 
-STORY: The viewer sees four steps and one worker PID; watches a step turn amber and count down; sees the PID die; sees a new PID take over, earlier steps marked Reused with "×1 executed", and leaves believing no step ran twice.
+STORY: The viewer sees one precise top bar with a recessed worker cluster (pulsing emerald PID), runs an order, watches a card's bar go amber, sees SIGKILL turn the dot crimson, a new PID take over, cyan "Reused" tags light up, and the floating HUD read "Recovered by PID X · 2 reused · 1 retried · 1 first run · 0 duplicates", while the paper ticket still says ISSUED · 1.
 
-FIRST VIEWPORT: 56 px top bar: wordmark + workflow name left; worker pill (state, PID, epoch) centre-left; Kill / Start, Run Workflow (primary), Send same order again, Reset right. Below, the full-bleed canvas: four 300×132 step nodes in one row, centred, edges between; a run strip pinned top-left of the canvas (run id, order, status). Primary action: Run Workflow in the top bar.
+FIRST VIEWPORT: 52px #0E0E11 top bar: mark + StepLedger / workflow pill left; recessed #09090B worker cluster centre (dot + PID · epoch | SIGKILL | Start); white "Run Order" + ghost Duplicate, Reset and inspector toggle right. Canvas below with a floating dark-glass Run & Recovery HUD pill centred near its top and four 272px obsidian cards with checkpoint-seal edges; 360px inspector on the right; 248px bottom console (fault-injection tracks 35% | telemetry bar, paper receipts and terminal request log 65%).
 
-FORM: Signature move: the execution tally, a large mono "×N" per node beside provenance badges, the proof of "nothing ran twice" set as the headline of every entry. seed: none (pinned): "lock in the visual direction from §9 of SPEC.md: crisp light-neutral developer workbench (#F8FAFC canvas, white panels, 1px #E2E8F0 hairlines, Inter + JetBrains Mono for keys/PIDs/logs), color strictly encodes state only, and zero decorative gradients or generic SaaS cards." with §9 layout as the first-surface baseline ("§9 as a baseline").
+FORM: Signature move: paper receipts on the dark tray + the luminous 3px state bar and emerald checkpoint seals on a dark-steel pipe. seed: none (pinned): user brief "Redesign StepLedger Studio … into a public-launch, VC-grade DevTools startup aesthetic inspired by Railway … Linear … Trigger.dev … Stripe … APPLY THIS EXACT DESIGN SYSTEM & LAYOUT OVERHAUL", with the surfaces, hexes, sizes and layout specified there.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
 ## Unresolved
 
-- Left palette, right drawer (Config/Timeline), bottom drawer (Chaos & External World, DB Inspector), recovery banner: Prompt 7.
+- Muted text: the brief names #71717A; on #0E0E11 that is ~4.0:1 (below AA for small text). Measured in the browser; lifted only where the contrast check fails.
+- Inspector below 1440px starts collapsed and opens on node click (kept from the previous build for projector legibility).

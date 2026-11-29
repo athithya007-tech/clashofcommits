@@ -1,7 +1,8 @@
 import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, CheckCircle2, CircleDashed, Loader2, Mail, QrCode, RotateCcw, ShieldCheck, Sheet, ShoppingCart, Timer, XCircle } from 'lucide-react';
+import { AlertTriangle, RotateCcw, ShieldCheck, Timer, XCircle, CheckCircle2 } from 'lucide-react';
 import type { NodeConfig, StepType, StepView } from '../api';
+import { STEP_ICONS } from './icons/StepLedgerIcons';
 
 export interface StepNodeData extends Record<string, unknown> {
   label: string;
@@ -14,188 +15,177 @@ export interface StepNodeData extends Record<string, unknown> {
   now: number;
   /** From GET /api/worker/status: a due retry only happens if a worker is alive to claim it. */
   workerAlive: boolean;
-  /** Operator actions for NEEDS_ATTENTION (null when not applicable). */
-  onRetryAnyway?: (() => void) | null;
-  onMarkDone?: (() => void) | null;
 }
 
 export type StepFlowNode = Node<StepNodeData, 'step'>;
 
-const ICONS: Record<StepType, typeof Mail> = {
-  receive_order: ShoppingCart,
-  generate_qr: QrCode,
-  send_email: Mail,
-  update_sheet: Sheet,
-};
+/**
+ * The node's single most important signal, from API fields only (status + server-side provenance).
+ * Live/terminal states win over history; among completed steps, recovery evidence wins over "first run".
+ */
+export type Signal = 'idle' | 'pending' | 'running' | 'retrying' | 'failed' | 'attention' | 'reused' | 'deduped' | 'retried' | 'first';
 
-type Tone = 'idle' | 'pending' | 'running' | 'completed' | 'retrying' | 'failed' | 'attention';
-
-function toneOf(step: StepView | undefined): Tone {
+export function signalOf(step: StepView | undefined): Signal {
   if (!step) return 'idle';
+  const p = new Set(step.provenance);
   switch (step.status) {
-    case 'PENDING':
-      return 'pending';
-    case 'RUNNING':
-      return 'running';
-    case 'COMPLETED':
-      return 'completed';
-    case 'RETRYING':
-      return 'retrying';
     case 'FAILED':
       return 'failed';
     case 'NEEDS_ATTENTION':
       return 'attention';
+    case 'RUNNING':
+      return 'running';
+    case 'RETRYING':
+      return 'retrying';
+    case 'PENDING':
+      return 'pending';
+    case 'COMPLETED':
+      if (p.has('REUSED_FROM_CHECKPOINT')) return 'reused';
+      if (p.has('DEDUPED_BY_PROVIDER')) return 'deduped';
+      if (p.has('RETRIED')) return 'retried';
+      return 'first';
   }
 }
 
-const STATUS_TEXT: Record<Tone, string> = {
+const STATUS_LABEL: Record<Signal, string> = {
   idle: 'Ready',
   pending: 'Pending',
   running: 'Running',
-  completed: 'Completed',
   retrying: 'Retrying',
   failed: 'Failed',
   attention: 'Needs attention',
+  reused: 'Completed',
+  deduped: 'Completed',
+  retried: 'Completed',
+  first: 'Completed',
 };
 
-const STATUS_ICON: Record<Tone, typeof Mail> = {
-  idle: CircleDashed,
-  pending: CircleDashed,
-  running: Loader2,
-  completed: CheckCircle2,
-  retrying: Timer,
-  failed: XCircle,
-  attention: AlertTriangle,
-};
-
-/** "run_KgCYxDtEA6SN:generate_qr" → "…:generate_qr" */
 function shortKey(key: string): string {
   const i = key.lastIndexOf(':');
   return i >= 0 ? `…${key.slice(i)}` : key;
 }
 
-function secondsLeft(wakeAt: number | undefined, now: number): string | null {
-  if (!wakeAt) return null;
+function countdown(wakeAt: number | undefined, now: number): string {
+  if (!wakeAt) return '';
   const ms = wakeAt - now;
-  if (ms <= 0) return '· due now';
-  return `in ${(ms / 1000).toFixed(1)}s`;
+  return ms <= 0 ? 'due now' : `in ${(ms / 1000).toFixed(1)}s`;
 }
 
-function StepNodeImpl({ data }: NodeProps<StepFlowNode>) {
+function StepNodeImpl({ data, selected }: NodeProps<StepFlowNode>) {
   const { step, config, stepType } = data;
-  const tone = toneOf(step);
-  const Icon = ICONS[stepType];
-  const StatusIcon = STATUS_ICON[tone];
-  const keyed = config.providerIdempotent;
+  const signal = signalOf(step);
+  const Icon = STEP_ICONS[stepType];
   const pure = stepType === 'receive_order';
-  const prov = new Set(step?.provenance ?? []);
+  const safety = pure ? 'Pure' : config.providerIdempotent ? 'Idempotency-keyed' : 'Keyless provider';
 
   return (
-    <div className={`step-node tone-${tone}`} data-testid={`step-${step?.nodeId ?? data.label}`}>
-      <Handle type="target" position={Position.Left} className="step-handle" />
+    <article className={`ledger sig-${signal}${selected ? ' is-selected' : ''}`} aria-label={`${data.label}: ${STATUS_LABEL[signal]}`}>
+      <Handle type="target" position={Position.Left} className="ledger-handle" />
+      <span className="ledger-rail" aria-hidden />
 
-      <header className="step-head">
-        <span className="step-label">
-          <Icon size={17} strokeWidth={2.25} className="step-icon" aria-hidden />
-          {data.label}
+      <header className="ledger-head">
+        <span className="ledger-icon" aria-hidden>
+          <Icon size={18} />
         </span>
-        <div className="step-meta">
-          <span className="step-sub">{pure ? 'Pure · no side effect' : keyed ? 'Idempotency-keyed' : 'No idempotency key'}</span>
-          <span className={`status-pill tone-${tone}`}>
-            <StatusIcon size={14} strokeWidth={2.25} className={tone === 'running' ? 'spin' : undefined} aria-hidden />
-            {STATUS_TEXT[tone]}
-          </span>
-        </div>
+        <span className="ledger-title">{data.label}</span>
+        <span className="ledger-status">
+          <span className="status-dot" aria-hidden />
+          {STATUS_LABEL[signal]}
+        </span>
       </header>
 
-      <div className="step-body">
-        <div className="tally" title="Executions: dispatches started for this step">
-          <span className="tally-n">×{step ? step.attempt : 0}</span>
-          <span className="tally-l">{step && step.attempt === 1 ? 'execution' : 'executions'}</span>
-        </div>
-        <div className="step-facts">
-          {step ? (
-            <>
-              {step.outputSummary ? (
-                <span className="fact-output mono" title={step.outputSummary}>
-                  {step.outputSummary}
-                </span>
-              ) : (
-                <span className="fact-placeholder">{tone === 'pending' ? 'Not started' : 'No output yet'}</span>
-              )}
-              <span className="fact-key mono" title={step.idempotencyKey}>
-                key {shortKey(step.idempotencyKey)}
-              </span>
-            </>
+      <div className="ledger-receipt">
+        <div className="receipt-main">
+          {step?.outputSummary ? (
+            <span className="receipt-id mono" title={step.outputSummary}>
+              {step.outputSummary}
+            </span>
           ) : (
-            <>
-              <span className="fact-placeholder">max {config.maxAttempts} attempts</span>
-              <span className="fact-key mono">backoff {config.backoffMs} ms</span>
-            </>
+            <span className="receipt-empty">{!step ? `max ${config.maxAttempts} attempts` : signal === 'pending' ? 'Not started' : 'No output yet'}</span>
           )}
+          <span className="receipt-key mono" title={step?.idempotencyKey}>
+            {step ? `key ${shortKey(step.idempotencyKey)}` : `backoff ${config.backoffMs} ms`}
+          </span>
         </div>
+        <span
+          className="count-n mono"
+          title="Executions: dispatches started for this step"
+          aria-label={`${step ? step.attempt : 0} ${step?.attempt === 1 ? 'execution' : 'executions'}`}
+        >
+          {step ? step.attempt : 0}×
+        </span>
       </div>
 
-      {step && <StepFooter data={data} step={step} tone={tone} prov={prov} />}
+      <footer className="ledger-foot">
+        <Stamp data={data} step={step} signal={signal} />
+        <span className="ledger-safety">{safety}</span>
+      </footer>
 
-      <Handle type="source" position={Position.Right} className="step-handle" />
-    </div>
+      <Handle type="source" position={Position.Right} className="ledger-handle" />
+    </article>
   );
 }
 
-function StepFooter({ data, step, tone, prov }: { data: StepNodeData; step: StepView; tone: Tone; prov: Set<string> }) {
-  if (tone === 'retrying') {
-    return (
-      <footer className="step-foot">
-        <span className="note tone-retrying">
-          Retry {step.attempt + 1}/{step.maxAttempts} {data.workerAlive ? secondsLeft(data.nextWakeAt, data.now) : '· waiting for a worker'}
+/** Exactly one stamp: the provenance (or live state note) that explains this node. Keyed so a change re-enters. */
+function Stamp({ data, step, signal }: { data: StepNodeData; step: StepView | undefined; signal: Signal }) {
+  switch (signal) {
+    case 'reused':
+      return (
+        <span key="reused" className="stamp stamp-reused" title={`Skipped ${step?.reusedCount}× by a later worker: read from its checkpoint`}>
+          <RotateCcw size={13} strokeWidth={2.5} aria-hidden />
+          Reused · 0 re-runs
         </span>
-        {step.lastError && <span className="note-detail mono" title={step.lastError}>{step.lastError}</span>}
-      </footer>
-    );
+      );
+    case 'deduped':
+      return (
+        <span key="deduped" className="stamp stamp-deduped" title="Provider recognised the idempotency key and returned the original result">
+          <ShieldCheck size={13} strokeWidth={2.5} aria-hidden />
+          Deduped · same key
+        </span>
+      );
+    case 'retried':
+      return (
+        <span key="retried" className="stamp stamp-retried" title={`Dispatched ${step?.attempt} times with the same idempotency key`}>
+          <Timer size={13} strokeWidth={2.5} aria-hidden />
+          Retried
+        </span>
+      );
+    case 'first':
+      return (
+        <span key="first" className="stamp stamp-first">
+          <CheckCircle2 size={13} strokeWidth={2.5} aria-hidden />
+          First run
+        </span>
+      );
+    case 'retrying':
+      return (
+        <span key="retrying" className="stamp stamp-retrying" title={step?.lastError ?? undefined}>
+          Retry {step ? step.attempt + 1 : '?'}/{step?.maxAttempts} · {data.workerAlive ? countdown(data.nextWakeAt, data.now) : 'no worker'}
+        </span>
+      );
+    case 'failed':
+      return (
+        <span key="failed" className="stamp stamp-failed" title={step?.lastError ?? undefined}>
+          <XCircle size={13} strokeWidth={2.5} aria-hidden />
+          {step?.errorClass ?? 'FAILED'}
+        </span>
+      );
+    case 'attention':
+      return (
+        <span key="attention" className="stamp stamp-attention" title={step?.lastError ?? undefined}>
+          <AlertTriangle size={13} strokeWidth={2.5} aria-hidden />
+          Outcome unknown
+        </span>
+      );
+    case 'running':
+      return (
+        <span key="running" className="stamp stamp-running">
+          Attempt {step?.attempt}/{step?.maxAttempts}
+        </span>
+      );
+    default:
+      return <span className="stamp stamp-quiet">{signal === 'idle' ? 'No run' : 'Waiting'}</span>;
   }
-  if (tone === 'failed') {
-    return (
-      <footer className="step-foot">
-        <span className="note tone-failed" title={step.lastError ?? undefined}>
-          {step.errorClass ?? 'FAILED'}: {step.lastError ?? 'unknown error'}
-        </span>
-      </footer>
-    );
-  }
-  if (tone === 'attention') {
-    return (
-      <footer className="step-foot attention">
-        <span className="note tone-attention">Outcome unknown — verify before retrying</span>
-        <span className="attention-actions">
-          <button type="button" className="btn btn-sm nodrag" onClick={data.onRetryAnyway ?? undefined} disabled={!data.onRetryAnyway}>
-            Retry anyway
-          </button>
-          <button type="button" className="btn btn-sm nodrag" onClick={data.onMarkDone ?? undefined} disabled={!data.onMarkDone}>
-            Mark done
-          </button>
-        </span>
-      </footer>
-    );
-  }
-  const badges: { cls: string; icon: typeof Mail; text: string; title: string }[] = [];
-  if (prov.has('REUSED_FROM_CHECKPOINT'))
-    badges.push({ cls: 'reused', icon: RotateCcw, text: `Reused · 0 re-runs`, title: `Skipped ${step.reusedCount}× by a later worker: read from its checkpoint, not executed again` });
-  if (prov.has('RETRIED')) badges.push({ cls: 'retried', icon: Timer, text: `Retried`, title: `Dispatched ${step.attempt} times with the same idempotency key` });
-  if (prov.has('DEDUPED_BY_PROVIDER'))
-    badges.push({ cls: 'deduped', icon: ShieldCheck, text: 'Deduped · same key', title: 'Provider recognised the idempotency key and returned the original result' });
-  if (prov.has('FIRST_RUN')) badges.push({ cls: 'first', icon: CheckCircle2, text: 'First run', title: 'Completed on its first execution' });
-  if (badges.length === 0) return null;
-  return (
-    <footer className="step-foot badges">
-      {badges.map((b) => (
-        <span key={b.cls} className={`badge badge-${b.cls}`} title={b.title}>
-          <b.icon size={13} strokeWidth={2.25} aria-hidden />
-          {b.text}
-        </span>
-      ))}
-    </footer>
-  );
 }
 
 export const StepNode = memo(StepNodeImpl);

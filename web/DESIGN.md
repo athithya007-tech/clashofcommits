@@ -1,430 +1,300 @@
 ---
 name: StepLedger Studio
-description: A light-neutral developer workbench where every workflow step reads as a ledger entry, and colour means state and nothing else.
+description: A precision ledger workbench where every step is a ledger card, every handoff a sealed checkpoint, and colour means state and nothing else.
 colors:
-  canvas: "#f8fafc"
+  paper: "#f7f8fa"
   panel: "#ffffff"
+  inset: "#f8fafc"
   line: "#e2e8f0"
   line-strong: "#cbd5e1"
+  hover: "#f1f5f9"
   ink: "#0f172a"
   ink-2: "#475569"
   ink-3: "#64748b"
-  muted-ink: "#94a3b8"
-  hover-wash: "#f1f5f9"
-  ink-hover: "#1e293b"
-  selection-wash: "#dbeafe"
-  st-pending: "#94a3b8"
-  st-pending-ink: "#475569"
-  st-pending-bg: "#f1f5f9"
-  st-running: "#2563eb"
-  st-running-ink: "#1d4ed8"
-  st-running-bg: "#eff6ff"
-  st-completed: "#059669"
-  st-completed-ink: "#047857"
-  st-completed-bg: "#ecfdf5"
-  st-reused: "#0891b2"
-  st-reused-ink: "#0e7490"
-  st-reused-bg: "#ecfeff"
-  st-retrying: "#d97706"
-  st-retrying-ink: "#b45309"
-  st-retrying-bg: "#fffbeb"
-  st-deduped: "#7c3aed"
-  st-deduped-ink: "#6d28d9"
-  st-deduped-bg: "#f5f3ff"
-  st-failed: "#dc2626"
-  st-failed-ink: "#b91c1c"
-  st-failed-bg: "#fef2f2"
-  st-attention: "#c026d3"
-  st-attention-ink: "#a21caf"
-  st-attention-bg: "#fdf4ff"
+  muted: "#94a3b8"
+  dot-grid: "#d5dce5"
+  slate: "#94a3b8"
+  slate-ink: "#475569"
+  slate-bg: "#f1f5f9"
+  cobalt: "#2563eb"
+  cobalt-ink: "#1d4ed8"
+  cobalt-bg: "#eff6ff"
+  emerald: "#059669"
+  emerald-ink: "#047857"
+  emerald-bg: "#ecfdf5"
+  cyan: "#0891b2"
+  cyan-ink: "#0e7490"
+  cyan-bg: "#ecfeff"
+  amber: "#d97706"
+  amber-ink: "#b45309"
+  amber-bg: "#fffbeb"
+  violet: "#7c3aed"
+  violet-ink: "#6d28d9"
+  violet-bg: "#f5f3ff"
+  crimson: "#dc2626"
+  crimson-ink: "#b91c1c"
+  crimson-bg: "#fef2f2"
+  magenta: "#c026d3"
+  magenta-ink: "#a21caf"
+  magenta-bg: "#fdf4ff"
 typography:
-  wordmark:
+  display:
     fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "19px"
-    fontWeight: 700
-    letterSpacing: "-0.025em"
-  tally:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "38px"
+    fontSize: "22px"
     fontWeight: 700
     lineHeight: 1
-    letterSpacing: "-0.04em"
-    fontFeature: "tnum"
+    letterSpacing: "-0.03em"
+  headline:
+    fontFamily: "Inter, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 700
+    lineHeight: 1.4
+    letterSpacing: "-0.02em"
   title:
     fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "17px"
-    fontWeight: 650
-    letterSpacing: "-0.015em"
-  fact:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "16px"
+    fontSize: "14px"
     fontWeight: 600
-    letterSpacing: "-0.01em"
-    fontFeature: "tnum"
+    lineHeight: 1.4
   body:
     fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "15px"
-    fontWeight: 400
+    fontSize: "13px"
+    fontWeight: 500
     lineHeight: 1.4
-    fontFeature: "'cv11', 'ss01'"
-  button:
-    fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 600
   label:
     fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "13px"
+    fontSize: "12px"
     fontWeight: 700
-  pill:
-    fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 700
-  note:
-    fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "14.5px"
-    fontWeight: 700
-  placeholder:
-    fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "15px"
-    fontWeight: 500
-  caption:
-    fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "13.5px"
-    fontWeight: 400
-  micro:
-    fontFamily: "Inter, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: "-0.005em"
   mono:
     fontFamily: "JetBrains Mono, ui-monospace, monospace"
+    fontSize: "15px"
+    fontWeight: 700
+    lineHeight: 1.4
     letterSpacing: "-0.01em"
-    fontFeature: "tnum"
+    fontFeature: "tabular-nums"
 rounded:
-  focus: "4px"
-  field: "6px"
-  control: "8px"
-  strip: "10px"
-  node: "12px"
-  pill: "999px"
-spacing:
   xs: "4px"
   sm: "6px"
   md: "8px"
-  lg: "12px"
-  xl: "16px"
-  node-gap: "40px"
+  lg: "10px"
+  xl: "12px"
+  full: "999px"
+spacing:
+  xs: "6px"
+  sm: "10px"
+  md: "14px"
+  lg: "16px"
+  node-gap: "44px"
 components:
-  top-bar:
+  ledger-card:
     backgroundColor: "{colors.panel}"
-    height: "60px"
-    padding: "0 16px"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.md}"
+    width: "264px"
+    padding: "0 0 0 4px"
+  ledger-receipt:
+    backgroundColor: "{colors.inset}"
+    textColor: "{colors.ink}"
+    padding: "9px 10px"
+  stamp:
+    backgroundColor: "{colors.emerald-bg}"
+    textColor: "{colors.emerald-ink}"
+    rounded: "{rounded.sm}"
+    height: "25px"
+    padding: "0 6px"
   button:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
-    typography: "{typography.button}"
-    rounded: "{rounded.control}"
-    height: "36px"
-    padding: "0 11px"
-  button-hover:
-    backgroundColor: "{colors.hover-wash}"
+    rounded: "{rounded.md}"
+    height: "34px"
+    padding: "0 12px"
   button-primary:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.panel}"
-    typography: "{typography.button}"
-    rounded: "{rounded.control}"
-    height: "36px"
-    padding: "0 11px"
-  button-primary-hover:
-    backgroundColor: "{colors.ink-hover}"
-  button-danger:
+  button-ghost:
+    textColor: "{colors.ink-2}"
+  button-confirm:
+    backgroundColor: "{colors.crimson-bg}"
+    textColor: "{colors.crimson-ink}"
+  worker-control:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    height: "36px"
-  button-danger-hover:
-    backgroundColor: "{colors.st-failed-bg}"
-    textColor: "{colors.st-failed-ink}"
-  button-quiet:
-    textColor: "{colors.ink-2}"
-    rounded: "{rounded.control}"
-    height: "36px"
-  button-sm:
-    height: "30px"
-    padding: "0 10px"
+    rounded: "{rounded.lg}"
+    height: "38px"
+  popover:
+    backgroundColor: "{colors.panel}"
+    rounded: "{rounded.xl}"
+    padding: "16px"
+    width: "320px"
   field-input:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
-    typography: "{typography.mono}"
-    rounded: "{rounded.field}"
-    height: "38px"
+    rounded: "{rounded.sm}"
+    height: "34px"
     padding: "0 10px"
-  worker-pill-online:
-    backgroundColor: "{colors.st-completed-bg}"
-    textColor: "{colors.st-completed-ink}"
-    rounded: "{rounded.pill}"
-    height: "36px"
-    padding: "0 14px"
-  worker-pill-dead:
-    backgroundColor: "{colors.st-failed-bg}"
-    textColor: "{colors.st-failed-ink}"
-    rounded: "{rounded.pill}"
-    height: "36px"
-    padding: "0 14px"
-  run-strip:
-    backgroundColor: "{colors.panel}"
-    rounded: "{rounded.strip}"
-    padding: "8px 12px 8px 8px"
-  run-status-running:
-    backgroundColor: "{colors.st-running-bg}"
-    textColor: "{colors.st-running-ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.field}"
-    padding: "4px 10px"
-  step-node:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.node}"
-    width: "316px"
-  step-node-head:
-    height: "72px"
-    padding: "0 10px 0 14px"
-  step-node-body:
-    height: "66px"
-    padding: "0 14px"
-  step-node-running:
-    backgroundColor: "{colors.st-running-bg}"
-  step-node-retrying:
-    backgroundColor: "{colors.st-retrying-bg}"
-  step-node-failed:
-    backgroundColor: "{colors.st-failed-bg}"
-  step-node-attention:
-    backgroundColor: "{colors.st-attention-bg}"
-  status-pill:
-    backgroundColor: "{colors.panel}"
-    typography: "{typography.pill}"
-    rounded: "{rounded.pill}"
-    height: "28px"
-    padding: "0 9px"
-  badge-reused:
-    backgroundColor: "{colors.st-reused-bg}"
-    textColor: "{colors.st-reused-ink}"
-    typography: "{typography.pill}"
-    rounded: "{rounded.field}"
-    height: "28px"
-    padding: "0 9px"
-  badge-retried:
-    backgroundColor: "{colors.st-retrying-bg}"
-    textColor: "{colors.st-retrying-ink}"
-    rounded: "{rounded.field}"
-    height: "28px"
-    padding: "0 9px"
-  badge-deduped:
-    backgroundColor: "{colors.st-deduped-bg}"
-    textColor: "{colors.st-deduped-ink}"
-    rounded: "{rounded.field}"
-    height: "28px"
-    padding: "0 9px"
-  badge-first:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.st-completed-ink}"
-    rounded: "{rounded.field}"
-    height: "28px"
-    padding: "0 9px"
-  popover:
-    backgroundColor: "{colors.panel}"
-    rounded: "{rounded.node}"
-    width: "340px"
-    padding: "16px"
   toast:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.panel}"
-    rounded: "{rounded.strip}"
-    padding: "11px 16px"
-  toast-error:
-    backgroundColor: "{colors.st-failed-ink}"
+    rounded: "{rounded.lg}"
+    padding: "10px 16px"
 ---
 
 # Design System: StepLedger Studio
 
 ## Overview
 
-**Creative North Star: "The Back-of-Room Ledger"** (working name, pending the user's confirmation)
+**Creative North Star: "Precision Ledger Workbench"**
 
-StepLedger Studio is a crisp, light-neutral developer workbench built to be read from the back of a room on a projector. Each workflow step is a ledger entry: its execution count, idempotency key and provenance are the headline, set large enough to read at a distance. The surface is a cool off-white canvas with a faint dot grid, white panels, and 1px slate hairlines; everything else is quiet so that state can speak.
+A warm-paper workbench in which every workflow step is a ledger card: a white panel with a hairline border, a 5px left rail carrying the step's single most important recovery signal, a receipt band holding the output id, idempotency key and execution count, and exactly one stamp explaining where the result came from. Every handoff between steps is a sealed checkpoint on the pipe. The external world is drawn as the actual artifacts (ticket pass, email receipt, sheet row), so a presenter on a projector can prove in five seconds what was reused, retried or deduped and that the world holds exactly one of each.
 
-Colour is a data channel, not decoration. Neutrals (a slate family from near-white to near-black ink) carry all chrome, and eight state hues (pending, running, completed, reused, retrying, deduped, failed, needs attention) appear only where the engine reports that state. Each state has three values: a stroke for borders and edges, a darker text-safe ink for small text on white (at least 4.5:1), and a pale tint for fills. Density is moderate and deliberate: one top bar, one full-bleed canvas, nodes in a single left-to-right row.
-
-The world rejects the category default: a pastel flowchart with tiny status dots and a dashboard of metric cards. No decorative gradients, no generic SaaS cards for chrome, no side-stripe accents.
+The surface is quiet and exact: paper canvas (#F7F8FA) with a dot grid, white panels, 1px hairlines, and two typefaces with strict jobs (Inter for interface, JetBrains Mono with tabular numerals for IDs, PIDs, epochs, counts and logs). Colour is spent on state only. Depth is hairlines plus one soft card shadow; there are no gradients and no glows. Motion exists only where state changes: node flips, edge activation, worker online/dead, plus the running-node pulse ring.
 
 **Key Characteristics:**
-- Light-neutral workbench: `#F8FAFC` canvas, white panels, 1px `#E2E8F0` hairlines (user-pinned brand commitment).
-- Colour strictly encodes engine state; chrome is slate neutrals plus ink.
-- Every state colour ships as stroke, ink and tint; text never uses the stroke.
-- Inter for interface, JetBrains Mono with tabular numerals for real machine data only.
-- The execution tally (a large mono "×N") is the signature element of every step.
-- Flat at rest; shadow only on floating layers and the running node's breathing ring.
+- State is carried by the left rail plus one stamp, never by a full coloured border or a pill row.
+- Colour encodes state only; chrome stays slate and ink.
+- Monospace tabular numerals for every identifier and counter.
+- Four-region frame: 56px top bar, 46px banner row, 360px inspector, 250px bottom drawer (collapses to 40px).
+- Desktop projector surface, minimum 1280px wide.
 
 ## Colors
 
-A cool slate neutral family carries the whole interface; eight saturated state hues appear only as engine state.
+Cool-slate neutrals on a warm paper ground, plus eight state hues, each defined as a triple: stroke (rails, borders, dots), ink (text, at least 4.5:1 on white) and tint (backgrounds).
 
 ### Primary
-- **Ledger Ink** (`ink`): the primary voice. Body text, step labels, tallies, the primary button fill, toasts, the focus ring and selected-node outline. The primary action is ink, not a state hue, because no state colour may stand in for brand.
+- **Ledger Ink** (#0f172a): primary text, the primary button fill, focus outlines, selected-node outline, the picked-edge stroke, the switch-on track, toast fill.
+
+### Secondary (state hues; each used for state only)
+- **Running Cobalt** (#2563eb / ink #1d4ed8 / tint #eff6ff): RUNNING steps, flowing edges, run status "running".
+- **First-Run Emerald** (#059669 / #047857 / #ecfdf5): first-run completion, healthy worker, healthy fault mode, created requests.
+- **Reused Cyan** (#0891b2 / #0e7490 / #ecfeff): steps reused from a checkpoint, the recovery banner.
+- **Retry Amber** (#d97706 / #b45309 / #fffbeb): retrying and retried steps, 503 outage mode.
+- **Deduped Violet** (#7c3aed / #6d28d9 / #f5f3ff): provider dedupe by idempotency key, the shield callout, replayed requests.
+- **Failure Crimson** (#dc2626 / #b91c1c / #fef2f2): failed steps, dead worker, SIGKILL, permanent 400, duplicate artifacts.
+- **Attention Magenta** (#c026d3 / #a21caf / #fdf4ff): NEEDS_ATTENTION (outcome unknown), slow-timeout mode.
+- **Pending Slate** (#94a3b8 / #475569 / #f1f5f9): pending, idle and offline.
 
 ### Neutral
-- **Workbench Canvas** (`canvas`): app background, the canvas behind the dot grid, disabled-button fill, unknown worker pill fill.
-- **Panel White** (`panel`): top bar, run strip, popover, step nodes at rest, status pills, controls.
-- **Hairline** (`line`): every 1px divider and container border: top-bar bottom edge, run strip, popover, canvas controls.
-- **Strong Hairline** (`line-strong`): default button border, field border, idle node border, idle edges, dot grid, scrollbars, handles, the "/" brand separator.
-- **Secondary Ink** (`ink-2`): workflow name, quiet buttons, field labels, empty and loading text, inline step icons, note details.
-- **Tertiary Ink** (`ink-3`): sublabels, keys, run ids, tally labels, fact placeholders, button hints; also the hover border of default buttons.
-- **Muted Ink** (`muted-ink`): disabled button text and the idle or pending tally numeral.
-- **Hover Wash** (`hover-wash`): hover fill of default and quiet buttons.
-- **Ink Hover** (`ink-hover`): hover fill of the primary button.
-- **Selection Wash** (`selection-wash`): text selection background.
-
-Not yet tokenized: `muted-ink`, `hover-wash`, `ink-hover` and `selection-wash` are written as hex literals in styles.css (`#94a3b8`, `#f1f5f9`, `#1e293b`, `#dbeafe`) rather than custom properties. The edge and dot-grid colours are also hex literals in WorkflowCanvas.tsx (`#CBD5E1`, `#059669`, `#2563EB`, `#0F172A`, `#F8FAFC`). The values above match the source; they should become variables when the source is next touched.
-
-### State palette
-Each state is a triple: **stroke** (borders, edges, rings), **ink** (text, text-safe on white), **tint** (fills).
-- **Pending Slate** (`st-pending` / `st-pending-ink` / `st-pending-bg`): steps not yet started; node border goes dashed.
-- **Running Blue** (`st-running` / `st-running-ink` / `st-running-bg`): the step executing now, its incoming edge, and the breathing ring.
-- **Completed Emerald** (`st-completed` / `st-completed-ink` / `st-completed-bg`): finished steps, traversed edges, worker online, First run badge, valid connection handle.
-- **Reused Cyan** (`st-reused` / `st-reused-ink` / `st-reused-bg`): Reused from checkpoint badge.
-- **Retrying Amber** (`st-retrying` / `st-retrying-ink` / `st-retrying-bg`): retrying node, countdown note, Retried badge.
-- **Deduped Violet** (`st-deduped` / `st-deduped-ink` / `st-deduped-bg`): Deduped by provider badge.
-- **Failed Red** (`st-failed` / `st-failed-ink` / `st-failed-bg`): failed node, worker dead, run errors, error toast, reset confirmation, and Kill Worker on hover only.
-- **Attention Fuchsia** (`st-attention` / `st-attention-ink` / `st-attention-bg`): needs-attention node and run status.
+- **Warm Paper** (#f7f8fa): canvas and page ground.
+- **Panel White** (#ffffff): every panel, card, drawer and popover.
+- **Inset Wash** (#f8fafc): receipt band, disabled fields, key preview.
+- **Hairline** (#e2e8f0) and **Strong Hairline** (#cbd5e1): 1px dividers and control borders.
+- **Hover Wash** (#f1f5f9): hover fill for buttons, tabs, rows.
+- **Ink 2** (#475569), **Ink 3** (#64748b), **Muted** (#94a3b8): secondary text, tertiary text, disabled and idle numerals.
+- **Dot Grid** (#d5dce5): canvas dots (hard-coded in the canvas component, see below).
 
 ### Named Rules
-**The State-Only Colour Rule.** A hue other than slate appears only where the engine reports that state. Brand, emphasis, navigation and decoration use ink and neutrals. If a coloured element cannot be traced to a run, step, provenance or worker state, it is wrong. The one exception is a destructive button's hover, which previews the failed state it would cause.
+**The State-Only Colour Rule.** A hue appears only to say what state something is in. Chrome, buttons and headings are ink and slate; a decorative accent is a defect.
 
-**The Stroke-Ink-Tint Rule.** Borders and edges take the stroke, text takes the ink, fills take the tint. Never set small text in a stroke value; the inks exist because several strokes fail 4.5:1 on white.
+**The Signal Precedence Rule.** A node shows one signal, chosen in this order: failed, attention, running, retrying, reused, deduped, retried, first run. The rail, status dot and stamp all follow that single signal.
 
-**The Full-Border Rule.** State is drawn as a full border (1.5px on pills and badges, 2px on nodes) plus an optional tint. Never a side bar, never a gradient.
+**The Stroke-Ink-Tint Rule.** Rails, borders and dots use the stroke; text uses the ink; backgrounds use the tint. Never put stroke-weight colour on small text.
 
 ## Typography
 
-**Display Font:** none; the wordmark is Inter 700.
-**Body Font:** Inter (with system-ui, sans-serif), self-hosted variable WOFF2, `font-feature-settings: 'cv11', 'ss01'`.
-**Label/Mono Font:** JetBrains Mono (with ui-monospace, monospace), self-hosted variable WOFF2, always tabular numerals.
+**Display / UI Font:** Inter (variable 100-900, with system-ui, sans-serif), features cv11 and ss01
+**Mono Font:** JetBrains Mono (variable 100-800, with ui-monospace, monospace), tabular-nums, letter-spacing -0.01em
 
-**Character:** a neutral, legible grotesk for the interface paired with a precise monospace for everything a machine produced. The pairing reads as an instrument panel: humans speak in Inter, the engine speaks in Mono.
+**Character:** Inter carries labels and sentences at 14px base; JetBrains Mono carries anything a presenter might read aloud as an identifier. The pairing is utilitarian and projector-legible, with tight tracking on heavy weights.
 
 ### Hierarchy
-- **Tally** (Mono 700, 38px, line-height 1, -0.04em): the "×N" execution count on each step. The largest type on screen by design.
-- **Wordmark** (700, 19px, -0.025em): "StepLedger" in the top bar.
-- **Title** (650, 17px, -0.015em): step labels on their own line, with a 17px inline icon, single line with ellipsis.
-- **Fact** (Mono 600, 16px): a step's real output summary; the run's order key in the run strip sits at 700, 16px.
-- **Body** (400, 15px, line-height 1.4): root size; workflow name (500; 600 when shown in the run strip), worker pill (600), toasts (500), run strip text.
-- **Placeholder** (Inter 500, 15px, `ink-3`): stand-in text where no machine value exists yet ("Not started", "No output yet", "max N attempts").
-- **Note** (700, 14.5px): a step's state note in the node's ink; its detail line is 13px `ink-2`.
-- **Pill** (700, 14px): step status pills and provenance badges.
-- **Button** (600, 14px; 13px on small buttons): all button labels.
-- **Label** (700, 13px, 0.02em): run status; field labels are 13px 500.
-- **Caption** (13.5px): step sublabel and idempotency key (key in mono).
-- **Micro** (600, 13px): the "executions" label under the tally.
+- **Display** (700, 22px, 1, -0.03em, mono): the execution count on each ledger card receipt; counters in the bottom drawer use 21px.
+- **Headline** (700, 15px, -0.02em): card title, receipt id, banner order, wordmark (750, 15.5px).
+- **Title** (600, 14px): workflow title, popover title (650, 14.5px), pane titles (650, 13px).
+- **Body** (500 to 600, 13px to 13.5px, 1.4): buttons, tabs, fields, toggles, banner copy.
+- **Label** (700, 12px, -0.005em): stamps, run status, card status text; 11px / 600 for the safety label and "executions" caption.
 
 ### Named Rules
-**The Machine-Facts-in-Mono Rule.** Keys, PIDs, epochs, run ids, counts, real outputs and error strings are JetBrains Mono with tabular numerals. Human labels, actions and placeholders standing in for missing data are Inter. Never set a placeholder in mono.
+**The Mono-For-Identifiers Rule.** Output ids, idempotency keys, PIDs, epochs, counts, timestamps and log lines are always JetBrains Mono with tabular numerals; prose never is.
 
-**The Tally Headline Rule.** The execution count is the headline of every step entry and stays the largest numeral on the screen. Nothing else on a node may outsize it.
-
-**The Projector Floor Rule.** On a step node no text drops below 13px; sublabels and keys sit at 13.5px, pills and badges at 14px.
+**The Floor Rule.** No text below 11px; artifact column labels are the smallest at 10px uppercase in SVG only.
 
 ## Layout
 
-A single desktop Studio screen with a hard floor of 1280px wide; the page itself never scrolls (`body` overflow hidden). A CSS grid splits it into a 60px top bar and a full-bleed canvas that fills the rest of the viewport. (The direction contract's 56px top bar was a baseline; the build is 60px.)
+A fixed four-region grid sized for projection, minimum width 1280px: a 56px top bar (brand and workflow title left, segmented worker control centred, run actions right); below it the canvas column with a 46px docked run/recovery banner above the React Flow canvas; a 360px inspector on the right; a 250px bottom drawer across the full width that collapses to a 40px bar. The inspector starts collapsed below 1440px viewport width and opens when a node is clicked.
 
-The top bar is one flex row (16px side padding, 12px gaps): wordmark, "/" separator and workflow name at left; the worker pill; worker actions; then run actions pushed right, with Run Workflow as the primary. Button groups use 6px gaps.
-
-Responsive behaviour, all above the 1280px floor:
-- **Below 1600px:** the "/" separator and workflow name leave the top bar, and the workflow name appears in the run strip instead (15px 600 `ink-2`), so it is moved, never truncated.
-- **At 1440px and below:** button hints (the "SIGKILL" tag) hide, and long labels swap to short ones ("Send same order again" becomes "Resend order").
-
-The canvas is a React Flow surface on `canvas` with a dot grid (22px gap, 1.6px dots, `line-strong`). Steps sit in one left-to-right row, 316px wide with 40px between them, fitted to the view with 3% padding and a maximum zoom of 1.25. The run strip pins to the canvas's top-left; zoom controls pin bottom-left; toasts centre at the bottom, 24px up, at most 720px wide.
-
-Spacing rhythm is small and even: 4, 6, 8, 12 and 16px, with node interiors on 10 to 14px padding.
+Ledger cards are 264px wide with a 44px horizontal gap, laid left to right in chain order. The canvas refits whenever its container actually resizes (ResizeObserver). When every card fits at zoom ≥ 0.9, fitView frames them all (0.06 padding, max zoom 1.3); when it would not (e.g. 1280px with the inspector open), it frames the focus step and its neighbours (three cards) at 0.9–1.1 instead of shrinking every card. Focus = selected node, else the first not-yet-completed step, else the last. Canvas zoom range 0.3 to 1.6. The canvas ground is a dot grid (gap 20, dot size 1.4). Internal rhythm is tight and ledger-like: 10px card padding, 6 to 14px gaps, 34px controls (30px small). The bottom drawer splits 35 / 65 between Chaos controls and the live External World.
 
 ## Elevation & Depth
 
-The system is flat at rest. Depth comes from tone (white panels on the off-white canvas) and 1px hairlines, not shadows. Shadows are reserved for layers that float above the workbench and for the one live signal.
+Depth is hairlines first, shadow second. Panels sit flat on the paper, separated by 1px borders. Only a few objects lift: ledger cards (soft two-layer shadow), popovers and toasts (larger ambient shadow), and the checkpoint seal (a 1px shadow). The running node adds a pulsing ring that is a state signal, not decoration.
 
 ### Shadow Vocabulary
-- **Popover lift** (`box-shadow: 0 12px 32px -8px rgb(15 23 42 / 0.18), 0 2px 6px rgb(15 23 42 / 0.06)`): the Run Workflow payload popover.
-- **Toast lift** (`box-shadow: 0 10px 28px -8px rgb(15 23 42 / 0.35)`): toasts.
-- **Running ring** (keyframes from `0 0 0 0 rgb(37 99 235 / 0.35)` to `0 0 0 12px rgb(37 99 235 / 0)`, 1.6s, infinite): the running step's breathing halo. Under reduced motion it becomes a static `0 0 0 4px rgb(37 99 235 / 0.25)`.
+- **Ledger card** (`box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 3px 8px -4px rgb(15 23 42 / 0.10)`): resting card.
+- **Running ring** (`0 0 0 0 rgb(37 99 235 / 0.32)` to `0 0 0 9px rgb(37 99 235 / 0)`, 1.8s): RUNNING card only.
+- **Popover** (`0 16px 36px -12px rgb(15 23 42 / 0.22)`): the Run Order payload popover.
+- **Toast** (`0 10px 28px -8px rgb(15 23 42 / 0.35)`): transient notices.
+- **Seal** (`0 1px 2px rgb(15 23 42 / 0.08)`): checkpoint seal on an edge.
 
 ### Named Rules
-**The Hairline-at-Rest Rule.** Panels, nodes, strips and controls carry a border and no shadow. A shadow means the element floats (popover, toast) or is live (the running ring). Canvas controls have their library shadow removed for this reason.
+**The Hairline-Before-Shadow Rule.** Separate regions with a 1px hairline; reach for a shadow only for objects that float or are the canvas subject.
 
-**The One Breath Rule.** Only the node executing right now breathes. Supporting motion is limited to the running status spinner, the running edge's dash animation, a 180-200ms pop-in for popover and toast, and 160-260ms colour transitions on `cubic-bezier(0.16, 1, 0.3, 1)`. All loops stop under `prefers-reduced-motion`.
+**The No-Glow Rule.** No gradients and no glows. The only ring is the running pulse, and under reduced motion it becomes a static 3px ring.
 
 ## Shapes
 
-Gently rounded, never soft. Corners step with the size of the object: 4px on focus rings, 6px on fields, badges, run status and the run selector, 8px on buttons and canvas controls, 10px on the run strip and toasts, 12px on step nodes and the popover. Fully rounded (999px) pills mark live status: the worker pill and step status pills. Borders are 1px hairlines for chrome, 1.5px for state pills and badges, and 2px for node outlines, where pending turns dashed. Focus is a 2px ink outline offset 2px (offset 0 on fields); a selected node gets a 2px ink outline offset 3px.
+Small, even radii on a rectilinear base. Cards 8px; buttons, inputs of the segmented kind and receipt tiles 8px; text fields 6px; stamps 6px; worker control 10px; popover 12px; seals, dots and the switch are fully round. The left rail is a 5px strip that follows the card's corner (8px 0 0 8px). Focus is a 2px ink outline with 2px offset. Selected nodes get a 2px ink outline at 3px offset. External World artifacts have a bespoke silhouette: ticket pass with half-circle notches at the perforation, rounded rectangles (7px) for email and sheet, dashed outline when nothing exists yet.
 
 ## Components
 
+### Ledger Card (signature)
+A 264px article: header (22px two-tone icon, 15px title, status dot plus status word), receipt band (mono output id, key tail, execution count at 22px with an "execution(s)" caption), footer (one stamp left, quiet safety label right: Pure, Idempotency-keyed or Keyless provider). The left rail and status dot take the signal colour with a 220ms colour transition; the stamp enters through `@starting-style` (opacity and 3px rise, 220ms). Rail mapping: pending slate, running cobalt, retrying amber, retried amber rail with emerald status text, failed crimson, attention magenta, reused cyan, deduped violet, first run emerald; idle uses the strong hairline. Handles are 10px, hidden until hover or connecting.
+
+### Stamps
+Height 25px, 6px radius, 1px border in the state hue, tint background, ink text, 12px / 700. Exactly one per card: Reused · 0 re-runs, Deduped · same key, Retried, First run, Retry n/max with countdown, failure class, Outcome unknown, Attempt n/max. The quiet variant (No run, Waiting) has no border or fill.
+
+### Icons
+Bespoke two-tone SVGs on a 24-unit grid with a 1.75 stroke: ink from `--icon-ink` (#334155) and accent from `--icon-accent`, which the card sets to its signal colour (muted when idle or pending). Stamp glyphs come from Lucide at 13px, stroke 2.5.
+
+### Checkpoint Edges
+2px hairline-strong pipe by default; muted (#94a3b8) once the source is COMPLETED, with a 22px round seal at the midpoint; cobalt, 2.5px and dashed (6 5) flowing at 0.7s while the target is RUNNING; ink 3px when picked. Stroke colour transitions over 220ms; the seal fades and scales in over 200ms.
+
+### Worker Control
+One segmented, hardware-style 38px frame (1px strong hairline, 10px radius): a state cell (min 232px; dot, ONLINE or DEAD word, PID and epoch in mono) tinted emerald, crimson or slate, followed by Start Worker and a crimson-ink SIGKILL segment. Colours transition over 240ms; the online dot carries a 2s heartbeat ring.
+
 ### Buttons
-Restrained and solid: white with a strong hairline by default, ink for the one primary.
-- **Shape:** gently rounded (8px), 36px tall, 11px side padding, 7px icon gap, 16px Lucide icons.
-- **Default:** panel fill, ink text, `line-strong` border. Hover: `hover-wash` fill, `ink-3` border. Active: 1px downward nudge.
-- **Primary:** ink fill and border, white text; hover `ink-hover`. One per surface: Run Workflow (and Run inside its popover).
-- **Danger:** looks exactly like a default button at rest. Only on hover does it take the failed triple (`st-failed-ink` text, `st-failed-bg` fill, `st-failed` border). Carries a small mono hint (12px, 500, `ink-3`), e.g. "SIGKILL", hidden at 1440px and below.
-- **Quiet:** transparent, `ink-2` text; hover gains `hover-wash` and a hairline. A destructive quiet button (Reset) arms itself on first click, turning to the failed triple with "Click again…" text for 3 seconds.
-- **Small:** 30px tall, 10px padding, 13px text; used inside nodes and the run strip.
-- **Disabled:** `muted-ink` text, hairline border, canvas fill, not-allowed cursor.
-- **Long and short labels:** a button may carry both; the short one shows at 1440px and below.
+34px high, 8px radius, 13.5px / 600. Default: white with strong-hairline border, hover wash. Primary: ink fill, white text (hover #1e293b). Ghost: transparent, ink-2 text. Confirm: crimson tint with crimson border and ink. Disabled: inset fill, muted text. Small variant 30px. Icon buttons 30px, 8px radius.
 
-### Status pills and badges
-- **Worker pill:** 36px fully rounded, 1.5px border, 600 weight, a 10px current-colour dot, mono PID and epoch separated by 45%-opacity dots. Online uses the completed triple, dead the failed triple, unknown `ink-2` on canvas.
-- **Step status pill:** 28px fully rounded, 14px 700, 14px icon; white fill, the node's stroke as border and its ink as text.
-- **Provenance badges:** 28px, 6px corners, 1.5px border, 14px 700, 13px icon, the full state triple: Reused (cyan), Retried (amber), Deduped (violet). First run is completed ink on white with a lightened emerald border.
-- **Run status:** 6px corners, 1.5px border, 13px 700, 0.02em tracking, state triple.
+### Fields and Toggles
+34px inputs, 6px radius, strong hairline; focus is a 2px ink outline with no offset. Toggle rows are bordered 8px tiles with a 38 by 22 switch whose on-state is ink. Segmented controls (fault modes) are 30px with 8px radius and fill with the state tint plus an inset 1px state border when selected.
 
-### Inputs / Fields
-- **Style:** 38px tall, 6px corners, `line-strong` border, white fill, 14px mono value, labels above at 13px 500 `ink-2`.
-- **Focus:** 2px ink outline at offset 0 and an ink border.
+### Run / Recovery Banner
+46px white strip under the top bar: run status chip (12px / 700, state-coloured border and tint), order id, run id, run picker, and the cyan recovery message ("Recovered by PID X: ...") which enters with a 260ms fade and 3px drop.
 
-### Navigation
-- **Top bar:** 60px, panel fill, hairline bottom border, layered above the canvas. Wordmark in ink, workflow name in `ink-2` (moves to the run strip below 1600px).
-- **Run strip:** a white strip with hairline border and 10px corners at the canvas's top-left: workflow name (below 1600px), run status, order key (mono 700 16px), a mono run selector or run id, and run errors in `st-failed-ink`.
+### Inspector and Bottom Drawer
+Tabs are 13.5px / 600 with a 2px ink underline for the selected tab. Inspector holds Config and Timeline (events colour-coded by type ink; a handoff divider marks worker changes). The drawer holds Chaos and External World (counters, shield callout, three artifacts, request log) and the DB Inspector (steps table plus lease panel).
 
-### Popover and toasts
-- **Popover:** 340px, 16px padding, 12px gaps, hairline border, 12px corners, popover lift, opens 8px below its anchor. Title 15px 600. Actions right-aligned.
-- **Toast:** ink fill, white 15px 500 text, 10px corners, toast lift; errors fill with `st-failed-ink`.
+### External World Artifacts
+Ticket pass, email receipt and sheet row, each 176 by 108. Tone follows count: ghost at 0 (dashed, slate), issued at 1 (emerald stamp), duplicate at 2+ (crimson stamp). A rotated stamp reads "ISSUED · n" (or SENT, WRITTEN). The ticket carries a deterministic 11 by 11 matrix seeded from the ticket id (a visual fingerprint, not a scannable code). Missing ids render as "not checkpointed", never invented.
 
-### Step node (signature component)
-The ledger entry. 316px wide, white, 12px corners, 2px border in the state stroke (idle uses `line-strong`; pending is dashed). Running, retrying, failed and attention nodes take their state tint as fill; running also breathes.
-- **Head (72px):** the label on its own line with an inline 17px `ink-2` step icon (no icon box); beneath it a meta row with the sublabel (13.5px `ink-3`) at left and the status pill at right.
-- **Body (66px):** the tally ("×N" mono 38px, muted when idle or pending) with its 13px label, beside the output summary (mono 16px 600, real data only, otherwise an Inter 15px 500 `ink-3` placeholder) and short key (mono 13.5px `ink-3`).
-- **Foot:** state note in the node's ink at 14.5px 700 with a 13px `ink-2` detail line (retry countdown, error class, or the attention prompt with small Retry anyway / Mark done buttons), or provenance badges.
-- Internal dividers are 1px, mixing 30% of the state stroke into the hairline. Connection handles (12px, white, `line-strong` border) appear only on hover and are pinned 107px from the top, level with the tally row, so a taller retrying or attention node never bends its edges.
-
-### Edges
-Straight lines between pinned handles. Idle edges are `line-strong` at 2px; traversed edges are `st-completed` at 2.5px; the edge into a running step is `st-running` at 2.5px and animated; a selected edge is ink at 3px. Closed 18px arrowheads match the stroke.
+### Motion
+Confined to four places, all using `cubic-bezier(0.23, 1, 0.32, 1)`: node state flips (220ms), edge activation (stroke 220ms plus flowing dashes), worker online/dead (240ms plus heartbeat), and the running pulse. Banner, stamp, shield callout, seal and toast enter via `@starting-style`. `prefers-reduced-motion` removes the pulse, heartbeat and edge flow and reduces entrances to a 160ms fade.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep the canvas `#F8FAFC`, panels white and dividers 1px `#E2E8F0`; these are pinned.
-- **Do** colour an element only from the state palette that matches its engine state, using stroke for borders, ink for text and tint for fills.
-- **Do** set every key, PID, epoch, count, real output and error in JetBrains Mono with tabular numerals.
-- **Do** keep the execution tally the largest numeral on every step.
-- **Do** make the primary action ink (`#0F172A`), one per surface.
-- **Do** show state with full borders and tints: 1.5px on pills and badges, 2px on nodes, dashed for pending.
-- **Do** keep destructive buttons neutral at rest and reveal red only on hover.
-- **Do** move or shorten content at narrower widths instead of truncating it.
-- **Do** honour `prefers-reduced-motion` by stopping every loop and leaving a static cue.
+- **Do** express state with the left rail, status dot and one stamp, using the stroke, ink and tint triple for that state.
+- **Do** keep colour state-only; chrome stays slate and ink.
+- **Do** set every id, key, PID, epoch and count in JetBrains Mono with tabular numerals.
+- **Do** separate regions with 1px #e2e8f0 hairlines on white panels over #f7f8fa paper.
+- **Do** render only values that come from the API; show "not checkpointed" or "unavailable" instead of inventing.
+- **Do** confine motion to node flips, edge activation, worker online/dead and the running pulse, with reduced-motion fallbacks.
+- **Do** keep text at 11px or above with at least 4.5:1 ink on its tint.
 
 ### Don't:
-- **Don't** use a state hue for branding, emphasis, links or decoration.
-- **Don't** set small text in a state stroke colour; use its ink.
-- **Don't** set placeholders or human labels in mono.
-- **Don't** drop step-node text below 13px.
-- **Don't** use decorative gradients anywhere.
-- **Don't** wrap chrome in generic SaaS cards or build dashboards of metric cards.
-- **Don't** use side-stripe accent borders to mark state.
-- **Don't** add shadows to resting panels, nodes or strips.
-- **Don't** animate anything idle; only the running step breathes.
+- **Don't** wrap a whole card in a state-coloured border; the 5px rail carries state.
+- **Don't** add pills, floating chips or a row of badges to a card; one stamp only.
+- **Don't** use gradients, glows or neon.
+- **Don't** use colour decoratively or reuse a state hue for a non-state purpose.
+- **Don't** use a proportional face for identifiers or a mono face for prose.
+- **Don't** animate layout or add motion outside the four sanctioned places.
+
+## Not Yet Tokenized
+
+Hard-coded outside `:root` in the build; recorded, not repaired:
+- `WorkflowCanvas.tsx` edge marker colours (#0F172A picked, #2563EB flowing, #94A3B8 checkpointed, #CBD5E1 idle) duplicate `--ink`, `--cobalt`, `--muted`, `--line-strong`.
+- Canvas dot grid (#D5DCE5) and canvas ground (#F7F8FA) are props on the Background component, not `--paper`.
+- `DemoArtifacts.tsx` SVG stroke and fill colours (#CBD5E1, #94A3B8, #059669, #DC2626, #047857, #B91C1C, #0F172A, #334155, #E2E8F0, #F8FAFC, #ECFDF5, #FFFFFF) mirror tokens as literals.
+- `StepLedgerIcons.tsx` fallbacks (#334155, #64748B), the logomark ink (#0F172A) and the shield violets (#7C3AED, #6D28D9) and #047857 check.
+- CSS literals: icon ink #334155, primary hover #1e293b, selection #dbeafe, event row divider #f1f5f9, running-ring rgb(37 99 235) and shadow rgb values.
+- Observed drift: `sig-retried`, `sig-reused` and `sig-deduped` set `--sig-ink` to emerald-ink, so the "Completed" status word stays emerald while the rail takes the provenance hue. This is intentional in the build but not named by a token.

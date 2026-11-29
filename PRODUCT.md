@@ -36,7 +36,8 @@ The combination: a visual builder + automatic step-level resume + idempotency ke
 ## Brand Commitments
 
 - Name: StepLedger.
-- Binding visual direction (confirmed by the user, from SPEC.md §9): a crisp light-neutral developer workbench. `#F8FAFC` canvas, white panels, 1 px `#E2E8F0` hairlines, Inter for UI, JetBrains Mono for keys, PIDs and logs. Colour strictly encodes state only. Zero decorative gradients, zero generic SaaS cards. §9's sizes and layout details are a baseline that may be refined; the palette, faces and state-only colour rule are not.
+- Binding visual direction (set by the user, superseding SPEC.md §9's light palette and the earlier light workbench): **Obsidian Carbon**, a public-launch DevTools look in the lineage of Railway, Linear, Trigger.dev and Stripe. `#09090B` canvas with a very faint central radial ambient and a `rgba(255,255,255,0.06)` dot grid; `#0E0E11` chrome; `#141418` elevated cards with a top specular highlight; `rgba(255,255,255,0.08–0.09)` hairlines; `#FAFAFA` / `#A1A1AA` text; Inter for UI, JetBrains Mono with tabular-nums for IDs, PIDs, counts and keys. State colours are the luminous 400-step hues (cyan reused, violet deduped, amber retry, emerald first run, cobalt running, crimson failed, fuchsia attention). The only light surfaces are the External World artifacts, rendered as warm-white paper receipts (`#FAFAF9`, `#18181B` ink) on the dark console. Colour still encodes state; the two sanctioned non-state treatments are the canvas ambient and each card's faint 6% state tint.
+- Text must meet WCAG AA contrast on its surface (≥4.5:1 for small text).
 - Voice: honest and exact. Say what is guaranteed and what is not; no hype.
 
 ## Evidence on Hand
