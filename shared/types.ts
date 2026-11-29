@@ -140,7 +140,7 @@ export const RunView = z.object({
   workflowId: z.string(),
   workflowVersion: z.number().int(),
   triggerKey: z.string(),
-  input: OrderInput,
+  input: z.record(z.string(), z.unknown()), // raw trigger payload; receive_order validates it as OrderInput
   status: RunStatus,
   nextWakeAt: z.number().int(),
   lastWorkerId: z.string().nullable(),
