@@ -18,6 +18,7 @@ import type {
   StepStatus,
   StepType,
   StepView,
+  Workflow,
   WorkflowDef,
 } from '../../shared/types';
 import { withImmediateTx, type DB } from './db';
@@ -573,6 +574,108 @@ export function completeRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): vo
       `AND status = 'RUNNING' AND NOT EXISTS (SELECT 1 FROM step_executions WHERE run_id = workflow_runs.id AND status <> 'COMPLETED')`,
     );
     appendEvent(db, leaseEvent(ctx, 'RUN_COMPLETED', { now }));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Operator actions (§7 resume / mark-done) — no epoch, but never while a lease is live
+// ---------------------------------------------------------------------------
+
+export class RunNotFound extends Error {
+  override readonly name = 'RunNotFound';
+}
+
+function assertNoLiveLease(r: RunRow, now: number): void {
+  if (r.lease_owner !== null && r.lease_expires_at !== null && r.lease_expires_at >= now) {
+    throw new InvalidTransitionOrFenced(`run ${r.id} is held by ${r.lease_owner}; try again when the lease is released`);
+  }
+}
+
+/** POST /api/runs/:id/resume — FAILED/NEEDS_ATTENTION step → RETRYING, run → RUNNING, next_wake_at=now. */
+export function operatorResume(db: DB, runId: string, now: number = Date.now()): { nodeIds: string[] } {
+  return withImmediateTx(db, () => {
+    const r = getRun(db, runId);
+    if (!r) throw new RunNotFound(`run "${runId}" not found`);
+    if (r.status !== 'FAILED' && r.status !== 'NEEDS_ATTENTION') {
+      throw new InvalidTransitionOrFenced(`run ${runId} is ${r.status}; only FAILED or NEEDS_ATTENTION runs can be resumed`);
+    }
+    assertNoLiveLease(r, now);
+    const stuck = getRunSteps(db, runId).filter((s) => s.status === 'FAILED' || s.status === 'NEEDS_ATTENTION');
+    if (stuck.length === 0) throw new InvalidTransitionOrFenced(`run ${runId} has no FAILED or NEEDS_ATTENTION step`);
+    for (const s of stuck) {
+      transitionStepOperator(db, runId, s.node_id, [s.status], 'RETRYING', now, { completedAt: null });
+    }
+    db.prepare(
+      `UPDATE workflow_runs SET status = 'RUNNING', next_wake_at = ?, error_message = NULL, completed_at = NULL
+        WHERE id = ? AND status IN ('FAILED','NEEDS_ATTENTION')`,
+    ).run(now, runId);
+    const nodeIds = stuck.map((s) => s.node_id);
+    appendEvent(db, { runId, type: 'OPERATOR_RESUME', payload: { nodeIds, fromRunStatus: r.status }, now });
+    return { nodeIds };
+  });
+}
+
+/** POST /api/runs/:id/steps/:nodeId/mark-done — NEEDS_ATTENTION → COMPLETED; the run continues with later steps. */
+export function operatorMarkDone(db: DB, runId: string, nodeId: string, now: number = Date.now()): void {
+  withImmediateTx(db, () => {
+    const r = getRun(db, runId);
+    if (!r) throw new RunNotFound(`run "${runId}" not found`);
+    assertNoLiveLease(r, now);
+    transitionStepOperator(db, runId, nodeId, ['NEEDS_ATTENTION'], 'COMPLETED', now, {
+      completedAt: now,
+      outputJson: JSON.stringify({ markedDone: true }),
+    });
+    const stillStuck = getRunSteps(db, runId).some((s) => s.status === 'FAILED' || s.status === 'NEEDS_ATTENTION');
+    if (!stillStuck && r.status === 'NEEDS_ATTENTION') {
+      db.prepare(`UPDATE workflow_runs SET status = 'RUNNING', next_wake_at = ?, error_message = NULL WHERE id = ?`).run(now, runId);
+    }
+    appendEvent(db, { runId, type: 'OPERATOR_MARK_DONE', nodeId, payload: { resumedRun: !stillStuck }, now });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Workflows (§7 workflow CRUD)
+// ---------------------------------------------------------------------------
+
+interface WorkflowRow {
+  id: string;
+  name: string;
+  version: number;
+  definition_json: string;
+  created_at: number;
+  updated_at: number;
+}
+
+const toWorkflow = (w: WorkflowRow): Workflow => ({
+  id: w.id,
+  name: w.name,
+  version: w.version,
+  definition: JSON.parse(w.definition_json) as WorkflowDef,
+  createdAt: w.created_at,
+  updatedAt: w.updated_at,
+});
+
+export function listWorkflows(db: DB): Workflow[] {
+  return (db.prepare(`SELECT * FROM workflows ORDER BY created_at, id`).all() as WorkflowRow[]).map(toWorkflow);
+}
+
+export function getWorkflow(db: DB, id: string): Workflow | undefined {
+  const w = db.prepare(`SELECT * FROM workflows WHERE id = ?`).get(id) as WorkflowRow | undefined;
+  return w ? toWorkflow(w) : undefined;
+}
+
+/** Validates, then stores the definition and bumps the version. In-flight runs keep their snapshot. */
+export function updateWorkflow(db: DB, id: string, upd: { name?: string; definition: unknown }, now: number = Date.now()): Workflow {
+  const v = validateDefinition(upd.definition);
+  if (!v.ok) throw new InvalidDefinition(v.errors);
+  return withImmediateTx(db, () => {
+    const changed = db
+      .prepare(
+        `UPDATE workflows SET name = COALESCE(?, name), definition_json = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+      )
+      .run(upd.name ?? null, JSON.stringify(v.definition), now, id).changes;
+    if (changed === 0) throw new WorkflowNotFound(`workflow "${id}" not found`);
+    return getWorkflow(db, id)!;
   });
 }
 
