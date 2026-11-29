@@ -180,6 +180,15 @@ Open **[http://localhost:5173](http://localhost:5173)**. Check the bottom status
 | `npm run reset` | Removes `engine.db*` and `mock.db*` and reseeds the default *Event Ticket Fulfillment* workflow |
 | `npm run verify -- ORD-901` | Verifies engine + external-world invariants for an order; exits `1` on any violation |
 | `npm run worker` | Launches a standalone worker process manually (useful for multi-worker race testing) |
+| `npm run build` · `npm start` | Production: builds the Studio, then serves it and `/api` on one port (`$PORT`, default `8080`) |
+
+### Deploy to Render (free)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/rknishanth152-lgtm/stepledger)
+
+One free Node web service runs the whole demo ([`render.yaml`](render.yaml)). `npm start` ([`scripts/start.ts`](scripts/start.ts)) resets the demo database, starts the mock services and the API as their own processes (the API spawns the killable worker, so **SIGKILL is still real**), and serves the built Studio with an `/api` proxy on Render's `$PORT`.
+
+Free-plan notes: the service sleeps after ~15 min idle (the first visit then takes up to a minute), and the disk is ephemeral, so every restart starts from a clean demo.
 
 ---
 
