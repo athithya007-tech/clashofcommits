@@ -16,8 +16,18 @@ export interface InspectorDrawerProps {
 
 type Tab = 'config' | 'timeline';
 
-export function InspectorDrawer(p: InspectorDrawerProps) {
+export function InspectorDrawer(p: InspectorDrawerProps & { configOnly?: boolean }) {
   const [tab, setTab] = useState<Tab>('config');
+  if (p.configOnly) {
+    return (
+      <aside className="inspector" aria-label="Step configuration">
+        <h2 className="inspector-title">Step configuration</h2>
+        <div className="inspector-body">
+          <ConfigTab {...p} />
+        </div>
+      </aside>
+    );
+  }
   return (
     <aside className="inspector" aria-label="Inspector">
       <div className="tabs" role="tablist">

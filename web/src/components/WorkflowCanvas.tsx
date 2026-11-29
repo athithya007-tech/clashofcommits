@@ -48,6 +48,8 @@ export interface WorkflowCanvasProps {
   onSaveDefinition: (def: WorkflowDef) => Promise<boolean>;
   /** Changes when the canvas area resizes (drawer collapse), to refit. */
   fitKey: string;
+  /** Always frame the whole chain (Build), never the focus window. */
+  fitAll?: boolean;
 }
 
 export function WorkflowCanvas(props: WorkflowCanvasProps) {
@@ -93,7 +95,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
         const picked = pickedEdges.has(id);
         const flowing = tgt?.status === 'RUNNING';
         const checkpointed = src?.status === 'COMPLETED';
-        const color = picked ? '#FAFAFA' : flowing ? '#60A5FA' : checkpointed ? 'rgba(52,211,153,0.55)' : 'rgba(255,255,255,0.16)';
+        const color = picked ? '#1A1917' : flowing ? '#2747A8' : checkpointed ? '#2F6B3F' : '#A8A195';
         return {
           id,
           source: e.source,
@@ -120,14 +122,14 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     if (!el || !measured) return;
     const rowWidth = order.length * NODE_W + Math.max(0, order.length - 1) * GAP_X;
     const zoomAll = el.clientWidth / (rowWidth * 1.12);
-    if (zoomAll >= 0.9 || !focusId) {
+    if (props.fitAll || zoomAll >= 0.9 || !focusId) {
       void fitView({ padding: 0.06, maxZoom: 1.3, duration: 0 });
       return;
     }
     const i = order.indexOf(focusId);
     const window3 = order.slice(Math.max(0, Math.min(i - 1, order.length - 3)), Math.max(0, Math.min(i - 1, order.length - 3)) + 3);
     void fitView({ nodes: window3.map((id) => ({ id })), padding: 0.04, minZoom: 0.9, maxZoom: 1.1, duration: 0 });
-  }, [measured, order, focusId, fitView]);
+  }, [measured, order, focusId, fitView, props.fitAll]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -202,10 +204,9 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       nodesConnectable
       minZoom={0.3}
       maxZoom={1.6}
-      colorMode="dark"
       aria-label="Workflow canvas"
     >
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="rgba(255,255,255,0.06)" bgColor="transparent" />
+      <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="#D9D3C7" bgColor="transparent" />
       <Controls showInteractive={false} position="bottom-left" />
     </ReactFlow>
     </div>

@@ -2,30 +2,29 @@
 version: 1
 slug: "src-app-tsx"
 primary_target: "src/App.tsx"
-related_targets: ["src/components/TopBar.tsx","src/components/StepNode.tsx","src/components/WorkflowCanvas.tsx","src/components/InspectorDrawer.tsx","src/components/BottomDrawer.tsx","src/components/RecoveryBanner.tsx","src/components/DemoArtifacts.tsx","src/components/CheckpointEdge.tsx"]
+related_targets: []
 ---
 
-# Studio (web/src/App.tsx) — Obsidian Carbon
+# Studio (web/src/App.tsx) — Run Ledger
 
-Scope: the single Studio screen, desktop ≥1280 px, verified at 1280×800. Mode: Operate. Build path: code-led. Replacement world for the Precision Ledger Workbench (light); all data bindings, polling and backend unchanged.
+Scope: the Studio application, desktop ≥1280 px, verified at 1280×800. Mode: Operate. Build path: code-led. Replacement world (approved blueprint, Direction A). Round 1 pass = blueprint phases 1, 2, 4: tokens, app shell (/build, /runs, /runs/:id), Run ledger Story lens with receipt margin and Fault Lab. Zero new npm packages; backend untouched.
 
-Audience and job: indie SaaS founders, event organizers and hackathon judges on a projector; the presenter runs Demo 1 and Demo 2. Read in five seconds which steps were reused, retried or deduped, which PID recovered, and that the external world holds exactly one of each artifact.
+Audience and job: indie SaaS founders, event organizers, hackathon judges on a projector; presenter runs Demo 1 (503 + SIGKILL + recovery) and Demo 2 (crash after Generate QR). They must be able to say what was reused, retried and deduped from the screen alone.
 
 ## Direction contract
 
-THESIS: A public-launch durable-execution console: obsidian surfaces where the pipeline glows only with state, and the external world appears as crisp paper receipts on a dark tray — the one light material, so the proof is the brightest thing on screen. Refuses the light prototype look, border soup, stat-pill rows and pill fatigue.
+THESIS: An audit trail you can read aloud: the run is a ledger of worded entries backed by exact numbers, with receipts in the margin and the worker hand-off as a ruled break. Refuses glowing node dashboards, colour-only status and dark AI-tool chrome.
 
-OWN-WORLD: #09090B canvas with a faint central radial ambient and rgba(255,255,255,0.06) micro dot grid; #0E0E11 chrome; #141418 cards with an inset top specular highlight and deep shadow; rgba(255,255,255,0.08) hairlines; #FAFAFA/#A1A1AA text; Inter + JetBrains Mono tabular-nums. Luminous 400-step state hues (cyan #22D3EE, violet #A78BFA, amber #FBBF24, emerald #34D399, cobalt #60A5FA, crimson #F87171, fuchsia #E879F9) as 3px accent bars, dots and translucent tags. Paper receipts #FAFAF9 with #18181B ink.
+OWN-WORLD: Paper #FBFAF7, white surfaces, sunken #F3F1EC rail, 1 px rules #E6E2D9; ink #1A1917 / #57534E / #78716C; one accent ink-blue #2747A8. Outcome marks = glyph + word + contrast-checked colour (done #2F6B3F, reused #0F6A73, retried #8A5A00, deduped #5B3FA0, running #2747A8, failed #A3291F, unknown #8A2C6E). Inter + JetBrains Mono tabular-nums. Flat; two elevations only (popover, dialog).
 
-STORY: The viewer sees one precise top bar with a recessed worker cluster (pulsing emerald PID), runs an order, watches a card's bar go amber, sees SIGKILL turn the dot crimson, a new PID take over, cyan "Reused" tags light up, and the floating HUD read "Recovered by PID X · 2 reused · 1 retried · 1 first run · 0 duplicates", while the paper ticket still says ISSUED · 1.
+STORY: The viewer reads the run's outcome sentence first, then each step's one-line provenance ("Reused — completed by PID A before the restart; not executed again"), sees the ruled hand-off where PID B took over, and checks the receipts in the margin: Ticket issued · 1, Duplicates blocked · 1.
 
-FIRST VIEWPORT: 52px #0E0E11 top bar: mark + StepLedger / workflow pill left; recessed #09090B worker cluster centre (dot + PID · epoch | SIGKILL | Start); white "Run Order" + ghost Duplicate, Reset and inspector toggle right. Canvas below with a floating dark-glass Run & Recovery HUD pill centred near its top and four 272px obsidian cards with checkpoint-seal edges; 360px inspector on the right; 248px bottom console (fault-injection tracks 35% | telemetry bar, paper receipts and terminal request log 65%).
+FIRST VIEWPORT: 48 px header (breadcrumb left; Fault Lab, Send again, Run order right); 208 px left rail (Build, Runs, current run); main column: run header with status word, outcome sentence and a compact step chain; ledger entries below; 300 px receipt margin on the right; 30 px status bar at the bottom with worker state, PID, epoch, SIGKILL, Start and armed faults. Primary action: Run order.
 
-FORM: Signature move: paper receipts on the dark tray + the luminous 3px state bar and emerald checkpoint seals on a dark-steel pipe. seed: none (pinned): user brief "Redesign StepLedger Studio … into a public-launch, VC-grade DevTools startup aesthetic inspired by Railway … Linear … Trigger.dev … Stripe … APPLY THIS EXACT DESIGN SYSTEM & LAYOUT OVERHAUL", with the surfaces, hexes, sizes and layout specified there.
+FORM: Signature move: the worded ledger entry + the ruled worker hand-off + receipts in the margin. seed: none (pinned): user approval "Approve Direction A (Run Ledger — light, editorial, ink on paper, receipts in the margin)", with the blueprint (claude.ai doc "StepLedger Redesign Blueprint") specifying tokens, IA and motion.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
 ## Unresolved
 
-- Muted text: the brief names #71717A; on #0E0E11 that is ~4.0:1 (below AA for small text). Measured in the browser; lifted only where the contrast check fails.
-- Inspector below 1440px starts collapsed and opens on node click (kept from the previous build for projector legibility).
+- Raw lens (worker lanes, event log, DB rows), Runs table detail and Build editor upgrades are later phases (3, 5).

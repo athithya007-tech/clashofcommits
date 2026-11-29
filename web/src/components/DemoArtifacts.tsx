@@ -10,14 +10,15 @@ import type { ExternalWorldResponse, GetRunResponse } from '../api';
 import { IdempotencyShield } from './icons/StepLedgerIcons';
 
 const W = 176;
-const PAPER = '#FAFAF9';
-const GHOST = '#3F3F46';
+const PAPER = '#FFFFFF';
+const GHOST = '#B9B2A5';
+const EDGE = '#D6D0C4';
 const H = 108;
 
 type Tone = 'ghost' | 'issued' | 'dup';
 const toneOf = (n: number): Tone => (n === 0 ? 'ghost' : n === 1 ? 'issued' : 'dup');
 const STAMP: Record<Tone, { stroke: string; ink: string }> = {
-  ghost: { stroke: '#3F3F46', ink: '#A1A1AA' },
+  ghost: { stroke: '#CFC9BC', ink: '#78716C' },
   issued: { stroke: '#059669', ink: '#047857' },
   dup: { stroke: '#DC2626', ink: '#B91C1C' },
 };
@@ -96,7 +97,7 @@ export function TicketPass({ count, ticketId, eventName, orderId }: { count: num
   return (
     <figure className={`artifact art-${tone}`} aria-label={tone === 'ghost' ? 'No ticket issued' : `Ticket ${ticketId ?? ''} issued ${count} time(s)`}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img">
-        <path d={d} fill={tone === 'ghost' ? 'none' : PAPER} stroke={tone === 'ghost' ? GHOST : 'none'} strokeWidth={1.25} strokeDasharray={tone === 'ghost' ? '4 3' : undefined} />
+        <path d={d} fill={tone === 'ghost' ? 'none' : PAPER} stroke={tone === 'ghost' ? GHOST : EDGE} strokeWidth={1.25} strokeDasharray={tone === 'ghost' ? '4 3' : undefined} />
         <line x1={stubX} y1={10} x2={stubX} y2={H - 10} stroke={tone === 'ghost' ? GHOST : '#D6D3D1'} strokeWidth={1.25} strokeDasharray="2 3" />
         {tone === 'ghost' ? (
           <>
@@ -123,7 +124,7 @@ export function EmailReceipt({ count, emailId, to }: { count: number; emailId?: 
   return (
     <figure className={`artifact art-${tone}`} aria-label={tone === 'ghost' ? 'No email sent' : `Email ${emailId ?? ''} sent ${count} time(s)`}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img">
-        <rect x={1} y={1} width={W - 2} height={H - 2} rx={7} fill={tone === 'ghost' ? 'none' : PAPER} stroke={tone === 'ghost' ? GHOST : 'none'} strokeWidth={1.25} strokeDasharray={tone === 'ghost' ? '4 3' : undefined} />
+        <rect x={1} y={1} width={W - 2} height={H - 2} rx={7} fill={tone === 'ghost' ? 'none' : PAPER} stroke={tone === 'ghost' ? GHOST : EDGE} strokeWidth={1.25} strokeDasharray={tone === 'ghost' ? '4 3' : undefined} />
         <g stroke={tone === 'ghost' ? GHOST : '#44403C'} strokeWidth={1.75} fill="none" strokeLinecap="round" strokeLinejoin="round">
           <rect x={12} y={12} width={30} height={21} rx={3} />
           <path d="M13.5 14l13.5 9.5 13.5-9.5" />
@@ -153,7 +154,7 @@ export function SheetRow({ count, rowId, ticketId }: { count: number; rowId?: st
   return (
     <figure className={`artifact art-${tone}`} aria-label={tone === 'ghost' ? 'No sheet row written' : `Sheet row ${rowId ?? ''} written ${count} time(s)`}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img">
-        <rect x={1} y={1} width={W - 2} height={H - 2} rx={7} fill={tone === 'ghost' ? 'none' : PAPER} stroke={tone === 'ghost' ? GHOST : 'none'} strokeWidth={1.25} strokeDasharray={tone === 'ghost' ? '4 3' : undefined} />
+        <rect x={1} y={1} width={W - 2} height={H - 2} rx={7} fill={tone === 'ghost' ? 'none' : PAPER} stroke={tone === 'ghost' ? GHOST : EDGE} strokeWidth={1.25} strokeDasharray={tone === 'ghost' ? '4 3' : undefined} />
         {/* existing ledger rows (structure only) */}
         <g stroke={tone === 'ghost' ? GHOST : '#E7E5E4'} strokeWidth={1}>
           <rect x={gx} y={10} width={gw} height={42} fill={tone === 'ghost' ? 'none' : '#F5F5F4'} />
