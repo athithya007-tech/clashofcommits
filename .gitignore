@@ -7,3 +7,8 @@ dist/
 *.log
 .env
 .env.*
+# impeccable runtime captures (working material, not shipped)
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/config.local.json

@@ -179,8 +179,21 @@ export async function startEnv(opts: { workerEnv?: Record<string, string>; mockS
         server.closeAllConnections();
         server.close(() => r());
       });
+      // Bounded wait: a child that never reports 'exit' must fail loudly, not hang the whole suite.
       const procs = [supervisor.child, mock.proc, ...extraWorkers].filter((p): p is ChildProcess => p !== null);
-      await Promise.all(procs.map((p) => (p.exitCode !== null || p.signalCode !== null ? null : new Promise((r) => p.once('exit', r)))));
+      const exited = (p: ChildProcess) => p.exitCode !== null || p.signalCode !== null;
+      await Promise.all(
+        procs.map((p) =>
+          exited(p)
+            ? null
+            : Promise.race([new Promise((r) => p.once('exit', r)), sleep(5000)]).then(() => {
+                if (!exited(p)) {
+                  p.kill('SIGKILL');
+                  console.warn(`[helpers] pid ${p.pid} did not exit within 5s of SIGKILL; killed again`);
+                }
+              }),
+        ),
+      );
       db.close();
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
