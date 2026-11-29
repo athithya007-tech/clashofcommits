@@ -577,6 +577,42 @@ export function completeRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): vo
 }
 
 // ---------------------------------------------------------------------------
+// Worker registry (§4.1 workers table, §6.8)
+// ---------------------------------------------------------------------------
+
+/**
+ * Register a booting worker and record WORKER_STARTED on every active run, in one tx.
+ * (execution_events.run_id is NOT NULL, so the boot event is attached to the runs it may pick up.)
+ */
+export function registerWorker(db: DB, worker: WorkerIdent, now: number = Date.now()): string[] {
+  return withImmediateTx(db, () => {
+    db.prepare(
+      `INSERT INTO workers (id, pid, started_at, heartbeat_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET pid = excluded.pid, started_at = excluded.started_at, heartbeat_at = excluded.heartbeat_at`,
+    ).run(worker.workerId, worker.pid, now, now);
+    const active = db
+      .prepare(`SELECT id FROM workflow_runs WHERE status IN ('PENDING','RUNNING') ORDER BY created_at`)
+      .pluck()
+      .all() as string[];
+    for (const runId of active) {
+      appendEvent(db, { runId, type: 'WORKER_STARTED', workerId: worker.workerId, workerPid: worker.pid, payload: { pid: worker.pid }, now });
+    }
+    return active;
+  });
+}
+
+/** Idle liveness heartbeat for the UI pill (independent of any run lease). */
+export function touchWorker(db: DB, workerId: string, now: number = Date.now()): void {
+  db.prepare(`UPDATE workers SET heartbeat_at = ? WHERE id = ?`).run(now, workerId);
+}
+
+export function getWorkerRow(db: DB, workerId: string): { id: string; pid: number; started_at: number; heartbeat_at: number } | undefined {
+  return db.prepare(`SELECT * FROM workers WHERE id = ?`).get(workerId) as
+    | { id: string; pid: number; started_at: number; heartbeat_at: number }
+    | undefined;
+}
+
+// ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
 
