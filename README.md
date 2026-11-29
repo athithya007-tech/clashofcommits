@@ -9,6 +9,12 @@
 </p>
 
 <p align="center">
+  <a href="https://stepledger.onrender.com"><img alt="Live demo: stepledger.onrender.com" src="https://img.shields.io/badge/%E2%96%B6%20live%20demo-stepledger.onrender.com-2747A8?style=for-the-badge"></a>
+  <br>
+  <sub>Free Render instance: the first visit after it has been idle can take ~50 s to wake up.</sub>
+</p>
+
+<p align="center">
   <img alt="Node 22.13+" src="https://img.shields.io/badge/node-%E2%89%A522.13-2F6B3F?style=flat-square">
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-2747A8?style=flat-square">
   <img alt="SQLite WAL" src="https://img.shields.io/badge/SQLite-WAL%20%C2%B7%20FULL-0F6A73?style=flat-square">
