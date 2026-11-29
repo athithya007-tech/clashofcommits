@@ -13,3 +13,7 @@ dist/
 **/.impeccable/questions/
 **/.impeccable/config.local.json
 *.tsbuildinfo
+
+# local AI agent config
+CLAUDE.md
+.claude/
