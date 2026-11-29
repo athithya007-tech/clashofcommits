@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCheck, RotateCcw, Save } from 'lucide-react';
-import type { ExecutionEvent, GetRunResponse, NodeConfig, Workflow, WorkflowDef } from '../api';
+import type { GetRunResponse, NodeConfig, Workflow, WorkflowDef } from '../api';
 import { STEP_ICONS } from './icons/StepLedgerIcons';
+import { EventTimeline } from './RunLenses';
 
 export interface InspectorDrawerProps {
   workflow: Workflow;
@@ -39,7 +40,7 @@ export function InspectorDrawer(p: InspectorDrawerProps & { configOnly?: boolean
           {p.view && <span className="tab-count mono">{p.view.events.length}</span>}
         </button>
       </div>
-      <div className="inspector-body">{tab === 'config' ? <ConfigTab {...p} /> : <Timeline events={p.view?.events ?? []} />}</div>
+      <div className="inspector-body">{tab === 'config' ? <ConfigTab {...p} /> : <EventTimeline events={p.view?.events ?? []} />}</div>
     </aside>
   );
 }
@@ -189,99 +190,5 @@ function ConfigTab({ workflow, view, selectedNodeId, onSelectNode, onSaveDefinit
         </dl>
       )}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Timeline
-// ---------------------------------------------------------------------------
-
-const EVENT_TONE: Partial<Record<ExecutionEvent['eventType'], string>> = {
-  STEP_COMPLETED: 'ok',
-  RUN_COMPLETED: 'ok',
-  STEP_REUSED: 'reused',
-  STEP_DEDUPED: 'deduped',
-  RUN_DEDUPLICATED: 'deduped',
-  STEP_RETRY_SCHEDULED: 'retry',
-  STEP_RECOVERING: 'retry',
-  STEP_FAILED: 'bad',
-  RUN_FAILED: 'bad',
-  CHAOS_CRASH_TRIGGERED: 'bad',
-  LEASE_FENCED: 'bad',
-  STEP_OUTCOME_UNKNOWN: 'attention',
-  RUN_NEEDS_ATTENTION: 'attention',
-  STEP_STARTED: 'run',
-  LEASE_CLAIMED: 'lease',
-  LEASE_RECLAIMED: 'lease',
-  WORKER_STARTED: 'lease',
-};
-
-const time = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour12: false });
-
-function Timeline({ events }: { events: ExecutionEvent[] }) {
-  const box = useRef<HTMLOListElement>(null);
-  const stick = useRef(true);
-
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events.length]);
-
-  // Handoff dividers: whenever the worker PID changes between consecutive PID-bearing events.
-  const rows = useMemo(() => {
-    let lastPid: number | null = null;
-    return events.map((e) => {
-      let handoff: { from: number; to: number; epoch: number | null } | null = null;
-      if (e.workerPid !== null) {
-        if (lastPid !== null && e.workerPid !== lastPid) handoff = { from: lastPid, to: e.workerPid, epoch: e.leaseEpoch };
-        lastPid = e.workerPid;
-      }
-      return { e, handoff };
-    });
-  }, [events]);
-
-  if (events.length === 0) return <p className="timeline-empty">No events yet. Run an order to fill the ledger.</p>;
-
-  return (
-    <ol
-      ref={box}
-      className="timeline nowheel"
-      onScroll={(ev) => {
-        const el = ev.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-      }}
-    >
-      {rows.map(({ e, handoff }) => (
-        <Fragment key={e.id}>
-          {handoff && (
-            <li className="handoff mono" aria-label={`Worker handoff from PID ${handoff.from} to PID ${handoff.to}`}>
-              <span>
-                PID {handoff.from} → PID {handoff.to}
-                {handoff.epoch !== null ? ` · epoch ${handoff.epoch}` : ''}
-              </span>
-            </li>
-          )}
-          <li className={`ev ev-${EVENT_TONE[e.eventType] ?? 'quiet'}`}>
-            <span className="ev-line mono">
-              <span className="ev-id">#{e.id}</span>
-              <span className="ev-time">{time(e.createdAt)}</span>
-              <span className="ev-type">{e.eventType}</span>
-            </span>
-            <span className="ev-meta mono">
-              {[
-                e.nodeId,
-                e.attempt !== null ? `attempt ${e.attempt}` : null,
-                e.workerPid !== null ? `pid ${e.workerPid}` : null,
-                e.leaseEpoch !== null ? `epoch ${e.leaseEpoch}` : null,
-                typeof e.payload.delayMs === 'number' ? `wait ${e.payload.delayMs}ms` : null,
-                typeof e.payload.previousOwner === 'string' ? `← ${e.payload.previousOwner}` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ') || '—'}
-            </span>
-          </li>
-        </Fragment>
-      ))}
-    </ol>
   );
 }

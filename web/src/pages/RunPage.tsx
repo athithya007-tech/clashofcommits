@@ -1,10 +1,11 @@
-import { Fragment, useMemo } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { ArrowRight, CheckCheck, RotateCcw } from 'lucide-react';
 import type { ExternalWorldResponse, GetRunResponse, RunStatus } from '../api';
 import { attemptsFor, clock, durationText, handoffsOf, outcomeSentence, sentenceFor, SIGNAL_WORD, signalOf, type Attempt, type Handoff, type Signal } from '../lib/derive';
 import { hrefFor, onLinkClick } from '../router';
 import { StatusGlyph, StatusMark } from '../components/StatusMark';
 import { ReceiptMargin } from '../components/ReceiptMargin';
+import { DbInspector, EventTimeline, LensTabs, type Lens } from '../components/RunLenses';
 import { STEP_ICONS } from '../components/icons/StepLedgerIcons';
 
 const RUN_SIGNAL: Record<RunStatus, Signal> = { PENDING: 'pending', RUNNING: 'running', COMPLETED: 'done', FAILED: 'failed', NEEDS_ATTENTION: 'attention' };
@@ -28,6 +29,7 @@ export function RunPage(p: RunPageProps) {
   const pids = useMemo(() => [...new Set(view.events.map((e) => e.workerPid).filter((x): x is number => x !== null))], [view.events]);
   const runSignal: Signal = view.run.status === 'RUNNING' && view.steps.some((s) => s.status === 'RETRYING') ? 'retrying' : RUN_SIGNAL[view.run.status];
   const trailing = handoffs.filter((h) => h.beforeNodeId === null);
+  const [lens, setLens] = useState<Lens>('story');
 
   return (
     <div className="runpage">
@@ -67,22 +69,29 @@ export function RunPage(p: RunPageProps) {
           )}
         </header>
 
-        <ol className="run-ledger" aria-label="Run ledger">
-          {view.steps.map((step, i) => {
-            const before = handoffs.filter((h) => h.beforeNodeId === step.nodeId);
-            return (
-              <Fragment key={step.nodeId}>
-                {before.map((h) => (
-                  <HandoffRule key={`${h.fromPid}-${h.toPid}`} h={h} />
-                ))}
-                <Entry {...p} index={i} nodeId={step.nodeId} />
-              </Fragment>
-            );
-          })}
-          {trailing.map((h) => (
-            <HandoffRule key={`${h.fromPid}-${h.toPid}`} h={h} />
-          ))}
-        </ol>
+        <LensTabs lens={lens} onChange={setLens} eventCount={view.events.length} />
+        <div className="lens-panel" role="tabpanel" id={`lens-panel-${lens}`} aria-labelledby={`lens-${lens}`}>
+          {lens === 'story' && (
+          <ol className="run-ledger" aria-label="Run ledger">
+            {view.steps.map((step, i) => {
+              const before = handoffs.filter((h) => h.beforeNodeId === step.nodeId);
+              return (
+                <Fragment key={step.nodeId}>
+                  {before.map((h) => (
+                    <HandoffRule key={`${h.fromPid}-${h.toPid}`} h={h} />
+                  ))}
+                  <Entry {...p} index={i} nodeId={step.nodeId} />
+                </Fragment>
+              );
+            })}
+            {trailing.map((h) => (
+              <HandoffRule key={`${h.fromPid}-${h.toPid}`} h={h} />
+            ))}
+          </ol>
+          )}
+          {lens === 'timeline' && <EventTimeline events={view.events} />}
+          {lens === 'database' && <DbInspector view={view} now={p.now} />}
+        </div>
         {p.faultLab}
       </div>
       <ReceiptMargin world={p.world} view={view} unavailable={p.worldUnavailable} />
