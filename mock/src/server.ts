@@ -4,7 +4,6 @@
  *                          GET /ledger/:key, POST /device/restart-app.
  * Admin endpoints:         GET /admin/evidence, GET/POST /admin/chaos, POST /admin/reset.
  */
-import { Resvg } from '@resvg/resvg-js';
 import express, { type Express, type Request, type Response } from 'express';
 import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -12,6 +11,7 @@ import { z } from 'zod';
 import { applyChaosFault, getChaosState } from './chaos';
 import { hitTestSingleTap, isPointInField } from './hit';
 import { getEvidence, logTap, lookupLedger, recordTapRejectedWhileDown, tryReplayIntent } from './ledger';
+import { renderScreenPng } from './render';
 import { applyAction, tick } from './rules';
 import {
   DEFAULT_SEED,
@@ -20,6 +20,7 @@ import {
   applyRestartOverlay,
   defaultMockDbPath,
   getGameState,
+  getVillage,
   openMockDb,
   resetMockDb,
   resolvePace,
@@ -28,6 +29,7 @@ import {
   type MockDB,
   type PaceConfig,
   type TapResponse,
+  type VillageState,
 } from './state';
 
 const TapBodySchema = z.object({
@@ -73,7 +75,7 @@ export interface MockServerOptions {
   seed?: number;
   pace?: PaceConfig;
   nowFn?: () => number;
-  renderFrame?: (state: GameState) => Buffer;
+  renderFrame?: (state: GameState, village: VillageState) => Buffer;
 }
 
 export interface MockServerHandle {
@@ -81,14 +83,6 @@ export interface MockServerHandle {
   db: MockDB;
   start: (port?: number, host?: string) => Promise<{ port: number; host: string }>;
   close: () => Promise<void>;
-}
-
-/** Minimal 960x540 PNG placeholder (replaced by full renderer in B-04). */
-function defaultRenderPlaceholder(state: GameState): Buffer {
-  const fill = state.overlay ? '#2B2440' : state.screen === 'HOME' ? '#5C8A3A' : '#1B1B1B';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${FRAME_W}" height="${FRAME_H}"><rect width="${FRAME_W}" height="${FRAME_H}" fill="${fill}"/><rect x="${state.version % 100}" y="10" width="8" height="8" fill="#FFFFFF"/></svg>`;
-  const png = new Resvg(svg).render().asPng();
-  return Buffer.from(png);
 }
 
 function readIdempotencyKey(req: Request): string | undefined {
@@ -103,7 +97,7 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
   const initialSeed = opts.seed ?? DEFAULT_SEED;
   const pace = opts.pace ?? resolvePace();
   const nowFn = opts.nowFn ?? (() => Date.now());
-  const renderFrame = opts.renderFrame ?? defaultRenderPlaceholder;
+  const renderFrame = opts.renderFrame ?? renderScreenPng;
 
   const db = openMockDb(dbPath, initialSeed);
   applyRestartOverlay(db);
@@ -145,7 +139,7 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
     const state = getGameState(db);
     if (state.frozenUntil > now) {
       if (frozenPng === null) {
-        frozenPng = cachedPng ?? renderFrame(state);
+        frozenPng = cachedPng ?? renderFrame(state, getVillage(db));
       }
       res.setHeader('Content-Type', 'image/png');
       res.send(frozenPng);
@@ -153,7 +147,7 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
     }
     frozenPng = null;
     if (cachedPng === null || cachedVersion !== state.version) {
-      cachedPng = renderFrame(state);
+      cachedPng = renderFrame(state, getVillage(db));
       cachedVersion = state.version;
     }
     res.setHeader('Content-Type', 'image/png');
@@ -339,7 +333,7 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
     if (parsed.data.fault === 'EMULATOR_FREEZE') {
       const state = getGameState(db);
       if (cachedPng === null || cachedVersion !== state.version) {
-        cachedPng = renderFrame(state);
+        cachedPng = renderFrame(state, getVillage(db));
         cachedVersion = state.version;
       }
       frozenPng = cachedPng;

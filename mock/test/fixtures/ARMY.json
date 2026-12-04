@@ -1,0 +1,9 @@
+{
+  "screen": "ARMY",
+  "values": {
+    "army.percent": 85
+  },
+  "collectorsFull": null,
+  "spellsReady": true,
+  "trophySign": null
+}

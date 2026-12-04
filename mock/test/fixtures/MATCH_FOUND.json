@@ -1,0 +1,11 @@
+{
+  "screen": "MATCH_FOUND",
+  "values": {
+    "match.gold": 520000,
+    "match.elixir": 480000,
+    "match.dark": 3400
+  },
+  "collectorsFull": 2,
+  "spellsReady": null,
+  "trophySign": null
+}
