@@ -37,12 +37,17 @@ import { sampleInput } from './sandbox/quickjs';
 import { REDTEAM, redteamCases } from './sandbox/redteam';
 import { runScriptIsolated } from './sandbox/runner';
 import { createScheduler } from './scheduler';
+import { hostGuard, isDestructive, isMutating, originGuard, rateLimit, securityHeaders } from './security';
 import { createSseHub, type SseHub } from './sse';
 import { createSupervisor, type Supervisor } from './supervisor';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TEMPLATES_DIR = resolve(REPO_ROOT, 'shared', 'templates');
 const ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const envInt = (name: string, fallback: number): number => {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
 const SHA_RE = /^[a-f0-9]{64}$/;
 const GAME_TIMEOUT_MS = 2000;
 
@@ -282,13 +287,13 @@ export function createApi(deps: ApiDeps): Api {
   const sse = createSseHub(db, () => system, deps.sse);
   const app = express();
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    next();
-  });
+  const deny = (status: number, code: string, message: string) => new HttpError(status, code, message);
+  app.use(securityHeaders());
+  app.use(hostGuard(deny));
   app.use(cors({ origin: ALLOWED_ORIGINS }));
+  app.use(originGuard(ALLOWED_ORIGINS, deny));
+  app.use(rateLimit({ windowMs: 60_000, max: envInt('RATE_LIMIT_WRITES', 600), applies: isMutating }, deny));
+  app.use(rateLimit({ windowMs: 60_000, max: envInt('RATE_LIMIT_DESTRUCTIVE', 60), applies: isDestructive }, deny));
   // SEC-2: mutating requests must be JSON (forces a CORS preflight for cross-site callers)
   app.use((req, _res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json')) {

@@ -10,7 +10,7 @@ it picks up exactly where it stopped. No finished raid is repeated and no gem is
 
 <br/>
 
-[![Tests](https://img.shields.io/badge/tests-323%20passing-4c9a14?style=flat-square)](#proof)
+[![Tests](https://img.shields.io/badge/tests-331%20passing-4c9a14?style=flat-square)](#proof)
 [![Invariants](https://img.shields.io/badge/invariants-8%2F8%20green-4c9a14?style=flat-square)](#proof)
 [![Gems](https://img.shields.io/badge/gems%20spent-0%20%C2%B7%20locked-e8940c?style=flat-square)](#safety)
 [![Sandbox](https://img.shields.io/badge/scripts-QuickJS%20%2F%20WASM-a41ec0?style=flat-square)](#safety)
@@ -214,7 +214,7 @@ open the **Lab** and use *Kill worker*, *Kill server*, *Network down*, *Gem popu
 
 ## <img src="docs/assets/icons/proof.svg" width="28" align="absmiddle"/> Proof
 
-**323 automated tests** (301 engine, 17 game, 5 web), including end-to-end kill-and-restart recovery, chaos
+**331 automated tests** (309 engine, 17 game, 5 web), including end-to-end kill-and-restart recovery, chaos
 scenarios, the sandbox red team and static security scans. Every run can be checked against eight invariants,
 computed the same way by `GET /api/runs/:id/invariants` and `npm run verify`:
 

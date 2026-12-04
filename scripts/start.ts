@@ -7,6 +7,12 @@
  *   3. Serves the built Studio (web/dist) on $PORT and proxies /api/* to the API,
  *      so the browser sees one origin, just like the Vite dev proxy.
  *
+ * This port is public, so the proxy is the trust boundary:
+ *   - a state-changing /api request whose Origin is not this host is refused (cross-site request forgery);
+ *   - routes that kill processes, wipe data or inject faults answer 403 unless DEMO_CONTROLS=public,
+ *     which a hosted demo opts into on purpose (render.yaml); the API still rate-limits them;
+ *   - every static response carries a strict Content-Security-Policy.
+ *
  * Uses Node built-ins only. Build the Studio first: `npm run build -w web`.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -20,6 +26,30 @@ const DIST = join(ROOT, 'web', 'dist');
 const PORT = Number(process.env.PORT ?? 8080);
 const API_PORT = Number(process.env.API_PORT ?? 4000);
 const MOCK_PORT = Number(process.env.MOCK_PORT ?? 4010);
+const DEMO_CONTROLS_PUBLIC = process.env.DEMO_CONTROLS === 'public';
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** Same list as server/src/security.ts DESTRUCTIVE_ROUTE. */
+const DESTRUCTIVE_ROUTE = /^\/api\/(server\/kill|worker\/(kill|stop)|demo\/reset|game\/(reset|restart-app|chaos)|judge|chaos\/)/;
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'", // React Flow positions nodes with inline styles
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+const SECURITY_HEADERS = {
+  'content-security-policy': CSP,
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
+} as const;
 
 if (!existsSync(join(DIST, 'index.html'))) {
   console.error('start: web/dist is missing. Run `npm run build -w web` first.');
@@ -63,8 +93,17 @@ const server = createServer((req, res) => {
   const url = req.url ?? '/';
 
   if (url.startsWith('/api/') || url === '/api') {
+    const refusal = refuseApi(req.method ?? 'GET', url.split('?')[0] ?? url, req.headers.origin, req.headers.host);
+    if (refusal) {
+      req.resume();
+      res.writeHead(403, { 'content-type': 'application/json', ...SECURITY_HEADERS });
+      res.end(JSON.stringify({ error: { code: refusal, message: 'request refused by the public proxy' } }));
+      return;
+    }
+    // Origin was checked above; the API behind the proxy only ever sees same-origin loopback traffic.
+    const { origin: _origin, ...headers } = req.headers;
     const upstream = request(
-      { host: '127.0.0.1', port: API_PORT, method: req.method, path: url, headers: { ...req.headers, host: `127.0.0.1:${API_PORT}` } },
+      { host: '127.0.0.1', port: API_PORT, method: req.method, path: url, headers: { ...headers, host: `127.0.0.1:${API_PORT}` } },
       (up) => {
         res.writeHead(up.statusCode ?? 502, up.headers);
         up.pipe(res);
@@ -74,8 +113,10 @@ const server = createServer((req, res) => {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'API_UNAVAILABLE' }));
     });
-    req.on('close', () => {
-      if (!res.writableEnded) upstream.destroy();
+    // Client went away before the response finished (e.g. a closed SSE tab): drop the upstream request too.
+    // `res` close is the disconnect signal; `req` close fires as soon as a body-less request is consumed.
+    res.on('close', () => {
+      if (!res.writableFinished) upstream.destroy();
     });
     req.pipe(upstream);
     return;
@@ -86,7 +127,7 @@ const server = createServer((req, res) => {
   try {
     path = decodeURIComponent(url.split('?')[0] ?? '/');
   } catch {
-    res.writeHead(400, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff' });
+    res.writeHead(400, { 'content-type': 'application/json', ...SECURITY_HEADERS });
     res.end(JSON.stringify({ error: 'INVALID_PATH' }));
     return;
   }
@@ -98,12 +139,26 @@ const server = createServer((req, res) => {
   res.writeHead(200, {
     'content-type': TYPES[extname(target)] ?? 'application/octet-stream',
     'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'x-content-type-options': 'nosniff',
-    'x-frame-options': 'DENY',
-    'referrer-policy': 'no-referrer',
+    ...SECURITY_HEADERS,
   });
   createReadStream(target).pipe(res);
 });
+
+/** Returns an error code when the public proxy must not forward this /api request. */
+function refuseApi(method: string, path: string, origin: string | undefined, host: string | undefined): string | null {
+  if (!MUTATING.has(method)) return null;
+  if (origin !== undefined) {
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      return 'FORBIDDEN_ORIGIN';
+    }
+    if (originHost !== host) return 'FORBIDDEN_ORIGIN';
+  }
+  if (!DEMO_CONTROLS_PUBLIC && DESTRUCTIVE_ROUTE.test(path)) return 'DEMO_CONTROLS_DISABLED';
+  return null;
+}
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(JSON.stringify({ svc: 'start', pid: process.pid, port: PORT, api: API_PORT, mock: MOCK_PORT, msg: 'studio listening' }));
