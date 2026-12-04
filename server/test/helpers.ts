@@ -115,8 +115,12 @@ export async function startStack(opts: { env?: Record<string, string> } = {}): P
   delete (env as Record<string, string | undefined>).MOCK_DB;
   const db = openEngineDb(join(dir, 'engine.db'));
   const logs: string[] = [];
+  // POSIX: the guardian leads its own process group, so close() can kill the whole tree (guardian, game, server,
+  // worker) in one call. Otherwise a server respawned mid-teardown is orphaned, keeps this process's stdout pipe
+  // open and vitest never exits. Windows has no process groups; close() falls back to per-pid kills there.
+  const POSIX_GROUP = process.platform !== 'win32';
   const guardian = spawn(process.execPath, ['--import', 'tsx', GUARDIAN], {
-    cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false,
+    cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false, detached: POSIX_GROUP,
   });
   for (const s of [guardian.stdout, guardian.stderr]) {
     s?.setEncoding('utf8');
@@ -152,6 +156,7 @@ export async function startStack(opts: { env?: Record<string, string> } = {}): P
     async close() {
       const st = guardianState();
       const workers = db.prepare(`SELECT pid FROM workers`).pluck().all() as number[];
+      if (POSIX_GROUP && guardian.pid) killPid(-guardian.pid);
       killPid(guardian.pid);
       killPid(st?.server.pid);
       killPid(st?.game.pid);
@@ -159,6 +164,7 @@ export async function startStack(opts: { env?: Record<string, string> } = {}): P
       killPid(guardianState()?.server.pid);
       killPid(guardianState()?.game.pid);
       await sleep(300);
+      if (POSIX_GROUP && guardian.pid) killPid(-guardian.pid); // anything respawned while we were killing
       for (const pid of [...workers, ...(db.prepare(`SELECT pid FROM workers`).pluck().all() as number[])]) {
         if (pid !== process.pid) killPid(pid);
       }

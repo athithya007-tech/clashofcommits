@@ -26,5 +26,6 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        timeout-minutes: 8 # the suite takes ~2 min; a leaked child process should fail fast, not idle to the job limit
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
