@@ -15,10 +15,10 @@ import type { DB } from '../db';
 import { dueDeliveries, getSetting, recordDeliveryOutcome, type DeliveryOutcome, type WebhookDeliveryRow } from '../repo';
 
 export const WEBHOOK_SETTING = 'alerts.webhookUrl';
-export const TICK_MS = 1000;
-export const BATCH = 5;
-export const POST_TIMEOUT_MS = 5000;
-export const MAX_ATTEMPTS = 8;
+const TICK_MS = 1000;
+const BATCH = 5;
+const POST_TIMEOUT_MS = 5000;
+const MAX_ATTEMPTS = 8;
 
 export type Formatter = (a: AlertInput) => DiscordBody;
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) =>
@@ -67,7 +67,7 @@ export function fallbackFormat(a: AlertInput): DiscordBody {
 
 /** Track 2's formatter if merged, else the fallback. Resolved once, lazily (a runtime path, so tsc never needs the file). */
 let formatterP: Promise<Formatter> | null = null;
-export function resolveFormatter(): Promise<Formatter> {
+function resolveFormatter(): Promise<Formatter> {
   formatterP ??= import(/* @vite-ignore */ new URL('./discordFormat.ts', import.meta.url).href)
     .then((m: { discordFormat?: unknown }) => (typeof m.discordFormat === 'function' ? (m.discordFormat as Formatter) : fallbackFormat))
     .catch(() => fallbackFormat);
@@ -88,7 +88,7 @@ export function retryAfterMs(bodyText: string, header: string | null): number {
   return Number.isFinite(h) && h >= 0 ? Math.ceil(h * 1000) : 5000;
 }
 
-export function classifyResponse(row: WebhookDeliveryRow, status: number, bodyText: string, retryAfter: string | null, now: number): DeliveryOutcome {
+function classifyResponse(row: WebhookDeliveryRow, status: number, bodyText: string, retryAfter: string | null, now: number): DeliveryOutcome {
   if (status >= 200 && status < 300) return { status: 'DELIVERED', httpStatus: status };
   const attempts = row.attempts + 1;
   if (status === 429) {

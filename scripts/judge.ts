@@ -14,6 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { validateMockUrl } from '../shared/url';
 import { formatTable, verifyRun } from './verify';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,7 +58,7 @@ async function reachable(apiUrl: string): Promise<boolean> {
 }
 
 /** Survival proofs visible in the event log (§3.3, §9.9). */
-export function survivalChecklist(events: Ev[], bootsBefore: number, bootsAfter: number, raidIndex: number): JudgeCheck[] {
+function survivalChecklist(events: Ev[], bootsBefore: number, bootsAfter: number, raidIndex: number): JudgeCheck[] {
   const has = (t: string, p?: (e: Ev) => boolean) => events.some((e) => e.type === t && (!p || p(e)));
   const reused = events.find((e) => e.type === 'RAIDS_REUSED')?.payload as { completedRaids?: number[] } | undefined;
   const opened = events.findIndex((e) => e.type === 'BREAKER_OPENED');
@@ -80,7 +81,7 @@ export function survivalChecklist(events: Ev[], bootsBefore: number, bootsAfter:
 export async function runJudge(opts: JudgeOptions = {}): Promise<JudgeResult> {
   const log = opts.log ?? ((l: string) => console.log(l));
   const apiUrl = opts.apiUrl ?? `http://127.0.0.1:${process.env.API_PORT ?? 4000}`;
-  const mockUrl = opts.mockUrl ?? process.env.MOCK_URL ?? `http://127.0.0.1:${process.env.MOCK_PORT ?? 4010}`;
+  const mockUrl = validateMockUrl(opts.mockUrl ?? process.env.MOCK_URL ?? `http://127.0.0.1:${process.env.MOCK_PORT ?? 4010}`);
   const dataDir = opts.dataDir ?? (process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : resolve(ROOT, 'data'));
   const raidIndex = opts.raidIndex ?? 4;
   const timeoutMs = opts.timeoutMs ?? 180_000;

@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SandboxResult, type ScriptInput } from '../../../shared/types';
 import { runScript } from './quickjs';
 
-export const CHILD_KILL_MS = 2000;
+const CHILD_KILL_MS = 2000;
 const MAX_CHILD_STDOUT_CHARS = 32_768;
 const MAX_CHILD_STDIN_CHARS = 65_536;
 const SELF = fileURLToPath(import.meta.url);

@@ -47,7 +47,7 @@ export function intentKeyOf(stepKey: string, n: number): string {
 }
 
 /** JSON with object keys sorted recursively (arrays keep their order). */
-export function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown): string {
   const norm = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(norm);
     if (v && typeof v === 'object') {

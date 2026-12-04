@@ -154,7 +154,7 @@ export interface ExecutorDeps {
 const DEFAULT_TIMEOUTS = { navigateMs: 5000, postActionMs: 5000, ledgerPollMs: 20_000, pollMs: 300 };
 const FRESH_MS = 1000;
 
-export const isPopup = (s: ScreenId): boolean => (POPUP_SCREENS as readonly ScreenId[]).includes(s);
+const isPopup = (s: ScreenId): boolean => (POPUP_SCREENS as readonly ScreenId[]).includes(s);
 const BASE_SCREENS: ScreenId[] = ['HOME', 'ARMY', 'SEARCHING', 'MATCH_FOUND', 'IN_BATTLE', 'BATTLE_END'];
 
 export class ActionExecutor implements Exec, FactSource, FsmHost {

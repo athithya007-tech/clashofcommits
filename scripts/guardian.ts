@@ -31,7 +31,7 @@ export function guardianFile(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** Next backoff: doubled, capped; reset to the start after STABLE_UPTIME_MS of uptime. */
-export function nextBackoff(current: number, uptimeMs: number): { delay: number; next: number } {
+function nextBackoff(current: number, uptimeMs: number): { delay: number; next: number } {
   const base = uptimeMs >= STABLE_UPTIME_MS ? BACKOFF_START_MS : current;
   return { delay: base, next: Math.min(base * 2, BACKOFF_MAX_MS) };
 }

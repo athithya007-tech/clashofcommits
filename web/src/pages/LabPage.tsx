@@ -174,17 +174,42 @@ export function LabPage({ onToast, system, activeRun }: LabPageProps) {
   const handleRunAllRedteam = async () => {
     setRunningRedteam('ALL');
     let passed = 0;
+    let failed = 0;
     for (const c of redteam) {
       try {
         const res = await api.runRedteam(c.id);
         setRedteamResults((prev) => ({ ...prev, [c.id]: res }));
         if (res.pass) passed += 1;
-      } catch {
-        // continue
+        else failed += 1;
+      } catch (err) {
+        failed += 1;
+        const msg = err instanceof HttpApiError ? err.message : 'red-team request failed';
+        setRedteamResults((prev) => ({
+          ...prev,
+          [c.id]: {
+            id: c.id,
+            expected: c.expected,
+            pass: false,
+            workerPidBefore: system?.worker.pid ?? null,
+            workerPidAfter: system?.worker.pid ?? null,
+            result: {
+              ok: false,
+              verdict: 'no',
+              reason: msg,
+              logs: [],
+              durationMs: 0,
+              error: { class: 'SANDBOX_CRASH', message: msg },
+            },
+          },
+        }));
       }
     }
     setRunningRedteam(null);
-    recordLog('Red-Team S1–S11', passed === redteam.length, `${passed}/${redteam.length} attacks contained with zero worker crashes`);
+    recordLog(
+      'Red-Team S1–S11',
+      failed === 0 && passed === redteam.length,
+      `${passed}/${redteam.length} attacks contained${failed > 0 ? ` (${failed} failed/unreachable)` : ' with zero worker crashes'}`,
+    );
   };
 
   const trackedRunId = judgeRunId ?? activeRun?.id ?? null;
@@ -337,7 +362,8 @@ export function LabPage({ onToast, system, activeRun }: LabPageProps) {
       </section>
 
       {/* One-Click Chaos Injection Cards */}
-      <section className="lab-grid" aria-label="Chaos fault injection controls">
+      <h2 id="chaos-controls-heading" className="sr-only">Chaos Injection Controls</h2>
+      <section className="lab-grid" aria-labelledby="chaos-controls-heading">
         {/* 1. Kill Worker (SIGKILL) */}
         <article className="chaos-card">
           <div className="chaos-card-head">

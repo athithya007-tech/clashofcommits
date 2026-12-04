@@ -56,7 +56,7 @@ export function defaultChaosDeps(mockUrl: string): ChaosDeps {
 }
 
 /** Delete the matching flag + emit CHAOS_TRIGGERED in one committed tx; null if no flag matches. */
-export function triggerFlag(
+function triggerFlag(
   db: DB, ctx: LeaseCtx, point: ChaosPoint, at: { raidIndex: number; nodeKind: NodeKind; intentKey: string },
 ): { id: number; effect: ChaosEffect } | null {
   return withImmediateTx(db, () => {

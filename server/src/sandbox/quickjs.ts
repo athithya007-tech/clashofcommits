@@ -14,15 +14,15 @@ import type { SandboxErrorClass, SandboxResult, ScriptInput } from '../../../sha
 // lib is ES2023 without DOM, so the WebAssembly global is untyped here; declare the one constructor we use.
 declare const WebAssembly: { Memory: new (d: { initial: number; maximum: number }) => object };
 
-export const SANDBOX_TIMEOUT_MS = 200;
-export const MEMORY_LIMIT_BYTES = 16 * 1024 * 1024;
-export const MAX_STACK_BYTES = 256 * 1024; // 512 KiB aborts the host (§7.8): never raise this
-export const MAX_OUTPUT_CHARS = 4096;
+const SANDBOX_TIMEOUT_MS = 200;
+const MEMORY_LIMIT_BYTES = 16 * 1024 * 1024;
+const MAX_STACK_BYTES = 256 * 1024; // 512 KiB aborts the host (§7.8): never raise this
+const MAX_OUTPUT_CHARS = 4096;
 
 const ScriptReturn = z.object({ verdict: z.enum(['yes', 'no']), reason: z.string().max(200) });
 
 /** The guest program. `input` is embedded as a JSON string literal; no host value crosses the boundary. */
-export function guestProgram(code: string, input: ScriptInput): string {
+function guestProgram(code: string, input: ScriptInput): string {
   return `"use strict";
 const __freeze = (v) => { if (v && typeof v === 'object') { Object.freeze(v); for (const k of Object.keys(v)) __freeze(v[k]); } return v; };
 const __stringify = JSON.stringify;

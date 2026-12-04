@@ -125,9 +125,10 @@ describe('error classification (§7.7)', () => {
 });
 
 describe('configuration and isolation', () => {
-  it('MOCK_URL defaults to http://127.0.0.1:4010', () => {
+  it('MOCK_URL defaults to http://127.0.0.1:4010 and requires ALLOW_REMOTE_MOCK=1 for non-loopback hosts', () => {
     expect(defaultMockUrl({})).toBe('http://127.0.0.1:4010');
-    expect(defaultMockUrl({ MOCK_URL: 'http://10.0.0.5:4010/' })).toBe('http://10.0.0.5:4010');
+    expect(() => defaultMockUrl({ MOCK_URL: 'http://10.0.0.5:4010/' })).toThrow();
+    expect(defaultMockUrl({ MOCK_URL: 'http://10.0.0.5:4010/', ALLOW_REMOTE_MOCK: '1' })).toBe('http://10.0.0.5:4010');
   });
 
   it('A-T-ISO (adapters): no /admin/ in worker-side adapter code', () => {

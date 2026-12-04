@@ -64,7 +64,9 @@ export class HttpApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const init: RequestInit = { method, signal };
+  const defaultSignal =
+    signal ?? (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined);
+  const init: RequestInit = { method, signal: defaultSignal };
   if (body !== undefined || (method !== 'GET' && method !== 'HEAD')) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body ?? {});

@@ -261,4 +261,32 @@ describe('B-03: Game HTTP API, ledger, chaos, and restart persistence (PRD §6.8
     expect(longKey.status).toBe(400);
     expect(await longKey.json()).toMatchObject({ error: { code: 'INVALID_KEY' } });
   });
+
+  it('SEC: sets CSP, Permissions-Policy, CORP headers and enforces JSON Content-Type + /admin rate limit', async () => {
+    const { baseUrl } = await startTestServer();
+    const health = await fetch(`${baseUrl}/health`);
+    expect(health.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(health.headers.get('permissions-policy')).toContain('camera=()');
+    expect(health.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+
+    const badCt = await fetch(`${baseUrl}/input/tap`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{"x":1,"y":1}',
+    });
+    expect(badCt.status).toBe(415);
+
+    // Rate limit on /admin/*
+    const dir = mkdtempSync(join(tmpdir(), 'raidledger-mock-rl-'));
+    tempDirs.push(dir);
+    const limited = createMockServer({ dbPath: join(dir, 'mock.db'), adminRateLimitMax: 2 });
+    handles.push(limited);
+    const { port } = await limited.start(0, '127.0.0.1');
+    const lUrl = `http://127.0.0.1:${port}`;
+    expect((await fetch(`${lUrl}/admin/chaos`)).status).toBe(200);
+    expect((await fetch(`${lUrl}/admin/chaos`)).status).toBe(200);
+    const over = await fetch(`${lUrl}/admin/chaos`);
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).not.toBeNull();
+  });
 });

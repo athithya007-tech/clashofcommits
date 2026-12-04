@@ -10,7 +10,7 @@ import { Cron } from 'croner';
 import type { DB } from './db';
 import { fireDueSchedules, type ScheduleFire } from './repo';
 
-export const SCHEDULER_TICK_MS = 1000;
+const SCHEDULER_TICK_MS = 1000;
 
 /** Next fire time strictly after `from`, or null if the expression never fires again. Synchronous (safe in a tx). */
 export function nextCronRun(expr: string, from: number): number | null {

@@ -12,7 +12,7 @@ import { decodePng, type Frame } from './png';
 
 const REGION_IDS = Object.keys(OCR_REGIONS) as RegionId[];
 
-export function observeFrame(f: Frame, frameSha: string, at: number): Observation {
+function observeFrame(f: Frame, frameSha: string, at: number): Observation {
   const { screen, confidence } = classify(f);
   const values: Record<string, number> = {};
   for (const id of REGION_IDS) {

@@ -28,8 +28,8 @@ const API_PORT = Number(process.env.API_PORT ?? 4000);
 const MOCK_PORT = Number(process.env.MOCK_PORT ?? 4010);
 const DEMO_CONTROLS_PUBLIC = process.env.DEMO_CONTROLS === 'public';
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-/** Same list as server/src/security.ts DESTRUCTIVE_ROUTE. */
-const DESTRUCTIVE_ROUTE = /^\/api\/(server\/kill|worker\/(kill|stop)|demo\/reset|game\/(reset|restart-app|chaos)|judge|chaos\/)/;
+/** Same sensitive route list as server/src/security.ts plus alert webhook configuration. */
+const DESTRUCTIVE_ROUTE = /^\/api\/(server\/kill|worker\/(kill|stop)|demo\/reset|game\/(reset|restart-app|chaos)|judge|chaos\/|settings\/alerts)/;
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -116,8 +116,17 @@ const server = createServer((req, res) => {
     }
     // Origin was checked above; the API behind the proxy only ever sees same-origin loopback traffic.
     const { origin: _origin, ...headers } = req.headers;
+    const remote = req.socket.remoteAddress;
+    const existingXff = typeof headers['x-forwarded-for'] === 'string' ? headers['x-forwarded-for'] : undefined;
+    const xff = remote ? (existingXff ? `${existingXff}, ${remote}` : remote) : existingXff;
     const upstream = request(
-      { host: '127.0.0.1', port: API_PORT, method: req.method, path: url, headers: { ...headers, host: `127.0.0.1:${API_PORT}` } },
+      {
+        host: '127.0.0.1',
+        port: API_PORT,
+        method: req.method,
+        path: url,
+        headers: { ...headers, ...(xff ? { 'x-forwarded-for': xff } : {}), host: `127.0.0.1:${API_PORT}` },
+      },
       (up) => {
         res.writeHead(up.statusCode ?? 502, up.headers);
         up.pipe(res);

@@ -27,7 +27,7 @@ const PALETTE_RGB = new Map<PaletteName, readonly [number, number, number]>(
 );
 
 /** The 5×5 patch mean at `p` is within ±24 of `color` on every channel. */
-export function colorAt(f: Frame, p: Pt, color: PaletteName): boolean {
+function colorAt(f: Frame, p: Pt, color: PaletteName): boolean {
   const got = patchMean(f, p.x, p.y);
   const want = PALETTE_RGB.get(color)!;
   return (

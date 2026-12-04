@@ -5,6 +5,7 @@
  */
 import type Database from 'better-sqlite3';
 import type { InvariantResult } from '../../shared/types';
+import { validateMockUrl } from '../../shared/url';
 
 export interface Evidence {
   totals: { battles: number; trains: number; wallUpgrades: number; gemsSpent: number };
@@ -82,7 +83,8 @@ export function computeInvariants(db: Db, runId: string, ev: Evidence): Invarian
 }
 
 export async function fetchEvidence(mockUrl: string): Promise<Evidence> {
-  const r = await fetch(`${mockUrl.replace(/\/+$/, '')}/admin/evidence`, { signal: AbortSignal.timeout(3000) });
+  const safeBase = validateMockUrl(mockUrl);
+  const r = await fetch(`${safeBase}/admin/evidence`, { signal: AbortSignal.timeout(3000) });
   if (!r.ok) throw new Error(`/admin/evidence → HTTP ${r.status}`);
   return (await r.json()) as Evidence;
 }

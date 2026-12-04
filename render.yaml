@@ -14,7 +14,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # The hosted demo exists so visitors can pull the plug: expose the kill/reset/chaos controls on purpose.
-      # Remove this to make the public proxy refuse them (403). The API still rate-limits them either way.
+      # Safe by default: lock destructive kill/reset/chaos/settings controls on public deployments.
+      # To allow public chaos demos, set DEMO_CONTROLS=public and configure RAIDLEDGER_ADMIN_TOKEN.
       - key: DEMO_CONTROLS
-        value: public
+        value: locked

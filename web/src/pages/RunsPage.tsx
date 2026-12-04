@@ -219,6 +219,7 @@ export function RunsPage({ onToast }: RunsPageProps) {
       {runs !== null && runs.length > 0 && (
         <div className="table-wrap">
           <table className="runs-table">
+            <caption className="sr-only">Raid runs history</caption>
             <thead>
               <tr>
                 <th scope="col">Run ID</th>

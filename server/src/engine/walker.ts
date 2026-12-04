@@ -123,7 +123,7 @@ export type WalkOutcome =
 // ---------------------------------------------------------------------------
 
 /** ctx merged with ctxPatch; gemsAtStart is set from the first commit that has a village, then never changes. */
-export function mergeContext(ctx: RunContext, patch: Partial<RunContext> | undefined): RunContext {
+function mergeContext(ctx: RunContext, patch: Partial<RunContext> | undefined): RunContext {
   const merged: RunContext = { ...ctx, ...(patch ?? {}), gemsAtStart: ctx.gemsAtStart };
   if (merged.gemsAtStart === null && merged.village) merged.gemsAtStart = merged.village.gems;
   return merged;
@@ -159,14 +159,14 @@ export function resolveNext(
 }
 
 /** The search_match node a RECOVERY_RESEARCH jumps back to. */
-export function researchNodeId(def: WorkflowDef): string {
+function researchNodeId(def: WorkflowDef): string {
   const n = def.nodes.find((x) => x.config.kind === 'search_match');
   if (!n) throw new GameStateError('no search_match node to re-search from');
   return n.id;
 }
 
 /** §7.11 GAME_STATE backoff: min(1000·2^(attempt−1), 8000) · jitter(0.8–1.2). */
-export function retryDelayMs(attempt: number, random: () => number): number {
+function retryDelayMs(attempt: number, random: () => number): number {
   const base = Math.min(1000 * 2 ** Math.max(0, attempt - 1), 8000);
   return Math.round(base * (0.8 + 0.4 * random()));
 }

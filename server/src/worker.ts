@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PACE } from '../../shared/game-contract';
 import type { ChaosPoint, NodeKind } from '../../shared/types';
+import { defaultMockUrl } from './adapters/GameAdapter';
 import { MockGameAdapter } from './adapters/MockGameAdapter';
 import { dataDir, openEngineDb, type DB } from './db';
 import { CircuitBreaker } from './engine/breaker';
@@ -42,12 +43,12 @@ const num = (v: string | undefined, d: number): number => {
   return v !== undefined && v !== '' && Number.isFinite(n) && n > 0 ? n : d;
 };
 
-export function loadWorkerConfig(env: Record<string, string | undefined> = process.env): WorkerConfig {
+function loadWorkerConfig(env: Record<string, string | undefined> = process.env): WorkerConfig {
   return {
     leaseTtlMs: num(env.LEASE_TTL_MS, 4000),
     heartbeatMs: num(env.HEARTBEAT_MS, 1200),
     pollMs: num(env.POLL_MS, 500),
-    mockUrl: (env.MOCK_URL ?? 'http://127.0.0.1:4010').replace(/\/+$/, ''),
+    mockUrl: defaultMockUrl(env),
     pace: env.DEMO_PACE === 'normal' ? PACE.normal : PACE.fast,
     framesDir: resolve(dataDir(), 'frames'),
   };
@@ -65,7 +66,7 @@ export function killSelf(): never {
 const SHA_RE = /^[a-f0-9]{64}$/;
 
 /** Content-addressed frame store: data/frames/<sha>.png, written once (tmp + rename). */
-export function frameStore(dir: string): (png: Buffer, sha: string) => void {
+function frameStore(dir: string): (png: Buffer, sha: string) => void {
   mkdirSync(dir, { recursive: true });
   return (png, sha) => {
     if (!SHA_RE.test(sha)) return;
@@ -83,7 +84,7 @@ export function frameStore(dir: string): (png: Buffer, sha: string) => void {
 }
 
 /** The worker's composition for one claim. */
-export function engineDeps(
+function engineDeps(
   db: DB, claim: Claim, cfg: WorkerConfig, isFenced: () => boolean, chaos?: ChaosHook,
 ): WalkerDeps<EngineExec> {
   const raw = new MockGameAdapter({ baseUrl: cfg.mockUrl });
@@ -110,7 +111,7 @@ export function engineDeps(
 }
 
 /** Run one claim with a lease heartbeat every HEARTBEAT_MS; a newer epoch fences it (§7.1). */
-export async function runClaim(db: DB, claim: Claim, cfg: WorkerConfig, chaos?: ChaosHook): Promise<WalkOutcome> {
+async function runClaim(db: DB, claim: Claim, cfg: WorkerConfig, chaos?: ChaosHook): Promise<WalkOutcome> {
   let fenced = false;
   const hb = setInterval(() => {
     try {
@@ -131,7 +132,7 @@ function log(msg: string, fields: Record<string, unknown> = {}): void {
 }
 
 /** Die with the server (§7.1): IPC disconnect, plus the PARENT_PID check every HEARTBEAT_MS. */
-export function bindToParent(heartbeatMs: number, onBeat?: () => void): void {
+function bindToParent(heartbeatMs: number, onBeat?: () => void): void {
   if (process.send) process.on('disconnect', () => killSelf());
   const parentPid = Number(process.env.PARENT_PID);
   setInterval(() => {

@@ -32,7 +32,7 @@ const PRAGMAS = [
   'foreign_keys = ON',
 ] as const;
 
-export const ENGINE_SCHEMA_SQL = `
+const ENGINE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS workflows (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,

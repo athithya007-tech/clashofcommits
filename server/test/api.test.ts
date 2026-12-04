@@ -110,6 +110,25 @@ describe('§8 conventions and security', () => {
     expect(r.headers.get('content-type')).toContain('image/png');
     expect(r.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
   });
+
+  it('strict input validation on query/path params & proxied game chaos + sanitized 502 error', async () => {
+    const { runId } = await queuedRun();
+    expect((await call('DELETE', '/api/chaos/flags/abc')).status).toBe(400);
+    expect((await call('DELETE', '/api/chaos/flags/0')).status).toBe(400);
+    expect((await call('GET', `/api/runs/${runId}/events?after=abc`)).status).toBe(400);
+    expect((await call('GET', `/api/runs/${runId}/events?limit=0`)).status).toBe(400);
+    expect((await call('GET', '/api/runs?workflowId=../../bad')).status).toBe(400);
+    expect((await call('POST', '/api/game/chaos', { fault: 'NOT_A_FAULT' })).status).toBe(400);
+
+    await game.close();
+    const down = await call('GET', `/api/runs/${runId}/invariants`);
+    expect(down.status).toBe(502);
+    expect(down.body.error.message).toBe('unable to fetch game evidence');
+    const scrDown = await call('GET', '/api/game/screen.png');
+    expect(scrDown.status).toBe(502);
+    expect(scrDown.body.error.message).toBe('game service is unreachable');
+    expect(JSON.stringify(scrDown.body)).not.toContain('127.0.0.1');
+  });
 });
 
 describe('§8.1 workflows, templates, schedules', () => {
@@ -396,10 +415,30 @@ describe('§8.5 SSE stream', () => {
     expect(Number(both.msgs.find((m) => m.id)!.id)).toBe(missed[1]);
   });
 
-  it('closes its timers when the client disconnects; rejects a bad runId', async () => {
+  it('closes its timers when the client disconnects; rejects a bad runId; enforces maxConnections cap', async () => {
     await readSse('/api/stream?runId=all', (m) => m.some((x) => x.event === 'system'));
     await new Promise((r) => setTimeout(r, 100));
     expect(api.sse.connections).toBe(0);
     expect((await call('GET', '/api/stream?runId=../../x')).status).toBe(400);
+
+    const cappedApi = createApi({
+      db, supervisor: fakeSupervisor, mockUrl: 'http://127.0.0.1:4010', boot: { bootCount: 1, bootedAt: 1000 },
+      sse: { pollMs: 50, systemMs: 100, maxConnections: 1 },
+    });
+    const cappedSrv = await listen(cappedApi.app, 0);
+    const cappedBase = `http://127.0.0.1:${cappedSrv.port}`;
+    const ctrl = new AbortController();
+    try {
+      const first = await fetch(`${cappedBase}/api/stream?runId=all`, { signal: ctrl.signal });
+      expect(first.status).toBe(200);
+      const second = await fetch(`${cappedBase}/api/stream?runId=all`);
+      expect(second.status).toBe(429);
+      expect(((await second.json()) as { error: { code: string } }).error.code).toBe('TOO_MANY_STREAMS');
+    } finally {
+      ctrl.abort();
+      cappedApi.close();
+      cappedSrv.server.closeAllConnections();
+      await new Promise<void>((r) => cappedSrv.server.close(() => r()));
+    }
   });
 });

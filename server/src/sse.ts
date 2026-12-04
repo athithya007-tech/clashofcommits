@@ -17,7 +17,10 @@ export interface SseOptions {
   systemMs?: number;
   pingMs?: number;
   batch?: number;
+  maxConnections?: number;
 }
+
+export const DEFAULT_MAX_SSE_CLIENTS = 50;
 
 export interface SseHub {
   handler(req: Request, res: Response): void;
@@ -30,7 +33,7 @@ export interface SseHub {
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Last-Event-ID header, else ?after=, else 0; anything non-numeric counts as 0. */
-export function parseCursor(header: string | undefined, after: unknown): number {
+function parseCursor(header: string | undefined, after: unknown): number {
   for (const raw of [header, typeof after === 'string' ? after : undefined]) {
     if (raw === undefined || raw === '') continue;
     const n = Number(raw);
@@ -44,6 +47,8 @@ export function createSseHub(db: DB, system: () => SystemStatus | null, opts: Ss
   const systemMs = opts.systemMs ?? 1000;
   const pingMs = opts.pingMs ?? 15_000;
   const batch = opts.batch ?? 500;
+  const envMax = Number(process.env.MAX_SSE_CLIENTS);
+  const maxConnections = opts.maxConnections ?? (Number.isInteger(envMax) && envMax > 0 ? envMax : DEFAULT_MAX_SSE_CLIENTS);
   const open = new Set<() => void>();
 
   return {
@@ -54,6 +59,10 @@ export function createSseHub(db: DB, system: () => SystemStatus | null, opts: Ss
       for (const end of [...open]) end();
     },
     handler(req, res) {
+      if (open.size >= maxConnections) {
+        res.status(429).json({ error: { code: 'TOO_MANY_STREAMS', message: 'too many concurrent SSE connections' } });
+        return;
+      }
       const runParam = typeof req.query.runId === 'string' ? req.query.runId : 'all';
       if (runParam !== 'all' && !RUN_ID.test(runParam)) {
         res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'runId must be a run id or "all"' } });

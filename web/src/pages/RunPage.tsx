@@ -22,27 +22,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
-  Eye,
-  EyeOff,
   Pause,
   Play,
-  Radio,
   ShieldCheck,
   Square,
   XCircle,
 } from 'lucide-react';
-import {
-  BUTTONS,
-  FRAME_H,
-  FRAME_W,
-  GLYPH_ADVANCE,
-  GLYPH_H,
-  INDICATORS,
-  OCR_REGIONS,
-  PALETTE,
-  SCREEN_ANCHORS,
-  type ClassifiedScreen,
-} from '../../../shared/game-contract';
 import {
   api,
   HttpApiError,
@@ -57,6 +42,16 @@ import {
 import { LoopBackEdge } from '../builder/LoopBackEdge';
 import { RaidNode } from '../builder/RaidNode';
 import { workflowDefToFlow, type RaidFlowEdge, type RaidFlowNode } from '../builder/serialize';
+import {
+  EventTimelinePanel,
+  FrameFilmstrip,
+  RaidsLedgerTable,
+  RecoveryReportsPanel,
+  eventMatchesCategory,
+  fmtCompact,
+  type EventCategory,
+} from '../components/run/RunTelemetryPanels';
+import { TabletViewer, type CapturedFrame } from '../components/run/TabletViewer';
 import { StatusMark } from '../components/StatusMark';
 import { runStatusToUi, stepStatusToUi, type UiStatus } from '../lib/derive';
 import type { RunLens } from '../router';
@@ -78,28 +73,9 @@ export interface RunPageProps {
   system?: SystemStatus | null;
 }
 
-interface CapturedFrame {
-  key: string;
-  sha: string;
-  phase: 'before' | 'after';
-  step: StepView;
-  obs: Observation | null;
-}
-
-type EventCategory = 'all' | 'steps' | 'intents' | 'vision' | 'chaos' | 'guardrails';
 type LeftTab = 'graph' | 'raids' | 'reports';
 
 const ACTIVE_RUN_STATUSES = new Set(['PENDING', 'RUNNING', 'WAITING']);
-
-function fmtNum(n: number): string {
-  return n.toLocaleString();
-}
-
-function fmtCompact(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
-  return String(n);
-}
 
 function fmtElapsed(startedAt: number | null, completedAt: number | null, nowMs: number): string {
   if (!startedAt) return 'Queued';
@@ -108,72 +84,6 @@ function fmtElapsed(startedAt: number | null, completedAt: number | null, nowMs:
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
-}
-
-function fmtClock(ts: number): string {
-  const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const ss = String(d.getSeconds()).padStart(2, '0');
-  const ms = String(d.getMilliseconds()).padStart(3, '0');
-  return `${hh}:${mm}:${ss}.${ms}`;
-}
-
-function eventMatchesCategory(ev: EngineEvent, cat: EventCategory): boolean {
-  if (cat === 'all') return true;
-  if (cat === 'steps') return ev.type.startsWith('STEP_') || ev.type.startsWith('RAID_') || ev.type.startsWith('RUN_') || ev.type === 'BRANCH_TAKEN' || ev.type === 'SANDBOX_EVALUATED';
-  if (cat === 'intents') return ev.type.startsWith('INTENT_') || ev.type === 'RECOVERY_RESEARCH' || ev.type === 'OPERATOR_RESOLVED';
-  if (cat === 'vision') return ev.type === 'SCREEN_OBSERVED' || ev.type === 'SCREEN_RECOVERY' || ev.type === 'TAP_SENT' || ev.type === 'APP_RESTARTED';
-  if (cat === 'chaos') return ev.type === 'CHAOS_TRIGGERED' || ev.type === 'RECOVERY_SUMMARY' || ev.type.startsWith('WORKER_') || ev.type === 'SERVER_BOOTED' || ev.type.startsWith('BREAKER_') || ev.type.startsWith('LEASE_') || ev.type === 'RAIDS_REUSED';
-  if (cat === 'guardrails') return ev.type.startsWith('GUARDRAIL_');
-  return true;
-}
-
-function eventTone(type: EngineEvent['type']): 'gold' | 'emerald' | 'crimson' | 'amber' | 'cobalt' | 'elixir' {
-  if (type === 'CHAOS_TRIGGERED' || type === 'WORKER_EXITED' || type === 'STEP_FAILED' || type === 'RUN_FAILED' || type === 'GUARDRAIL_BLOCKED' || type === 'GUARDRAIL_ABORTED' || type === 'STEP_BLOCKED') {
-    return 'crimson';
-  }
-  if (type === 'RECOVERY_SUMMARY' || type === 'INTENT_RECONCILED' || type === 'RAIDS_REUSED' || type === 'RAID_COMPLETED' || type === 'RUN_COMPLETED' || type === 'STEP_COMPLETED' || type === 'BREAKER_CLOSED') {
-    return 'emerald';
-  }
-  if (type === 'BREAKER_OPENED' || type === 'BREAKER_HALF_OPEN' || type === 'STEP_RETRY_SCHEDULED' || type === 'RUN_WAITING' || type === 'SCREEN_RECOVERY') {
-    return 'amber';
-  }
-  if (type === 'INTENT_REPLAYED_BY_GAME' || type === 'SANDBOX_EVALUATED' || type === 'BRANCH_TAKEN') {
-    return 'elixir';
-  }
-  if (type === 'SCREEN_OBSERVED' || type === 'TAP_SENT' || type === 'INTENT_RECORDED' || type === 'INTENT_APPLIED') {
-    return 'cobalt';
-  }
-  return 'gold';
-}
-
-function describeEvent(ev: EngineEvent): string {
-  switch (ev.type) {
-    case 'SCREEN_OBSERVED':
-      return `${ev.payload.screen} · conf ${ev.payload.confidence.toFixed(2)} · #${ev.payload.frameSha.slice(0, 8)}`;
-    case 'TAP_SENT':
-      return `target=${ev.payload.target} (${ev.payload.points}pt)${ev.payload.intentKey ? ` · key=${ev.payload.intentKey}` : ''}${ev.payload.replayed ? ' · REPLAYED' : ''}`;
-    case 'SCREEN_RECOVERY':
-      return `${ev.payload.from} → ${ev.payload.action} (${ev.payload.reason})`;
-    case 'INTENT_RECONCILED':
-      return `${ev.payload.intentKey} → ${ev.payload.verdict} via ${ev.payload.source} (${ev.payload.screen})`;
-    case 'GUARDRAIL_BLOCKED':
-      return `${ev.payload.rule}: ${ev.payload.detail}`;
-    case 'BREAKER_OPENED':
-      return `opened after ${ev.payload.failures} failures (${ev.payload.lastError})`;
-    case 'RAIDS_REUSED':
-      return `reused raids [${ev.payload.completedRaids.join(', ')}] → resuming raid ${ev.payload.resumingRaid}`;
-    case 'RECOVERY_SUMMARY':
-      return `${ev.payload.trigger} · downtime ${Math.round(ev.payload.downtimeMs)}ms · PID ${ev.payload.previous.workerPid ?? '—'}→${ev.payload.next.workerPid}`;
-    default: {
-      const entries = Object.entries(ev.payload).slice(0, 4);
-      if (entries.length === 0) return ev.nodeId ? `node=${ev.nodeId}` : '—';
-      return entries
-        .map(([k, v]) => `${k}=${typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v)}`)
-        .join(' · ');
-    }
-  }
 }
 
 function buildOutcomeSentence(detail: RunDetail, reports: readonly RecoveryReport[]): string {
@@ -251,6 +161,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
   const [eventFilter, setEventFilter] = useState<EventCategory>('all');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const fittedRef = useRef(false);
+  const tabRefs = useRef<Record<LeftTab, HTMLButtonElement | null>>({ graph: null, raids: null, reports: null });
 
   const loadRunDetail = useCallback(
     async (signal?: AbortSignal) => {
@@ -629,7 +540,6 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
   }
 
   const { run } = detail;
-  const imgSrc = selectedFrame ? api.frameUrl(selectedFrame.sha) : api.gameScreenUrl(screenTick);
 
   return (
     <div className="run-showcase">
@@ -759,17 +669,28 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               role="tablist"
               aria-label="Board view"
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                let next: LeftTab | null = null;
+                if (e.key === 'ArrowRight') {
+                  next = LEFT_TABS[(LEFT_TABS.indexOf(leftTab) + 1) % LEFT_TABS.length]!;
+                } else if (e.key === 'ArrowLeft') {
+                  next = LEFT_TABS[(LEFT_TABS.indexOf(leftTab) + LEFT_TABS.length - 1) % LEFT_TABS.length]!;
+                } else if (e.key === 'Home') {
+                  next = LEFT_TABS[0]!;
+                } else if (e.key === 'End') {
+                  next = LEFT_TABS[LEFT_TABS.length - 1]!;
+                }
+                if (!next) return;
                 e.preventDefault();
-                const idx = LEFT_TABS.indexOf(leftTab);
-                const next = LEFT_TABS[(idx + (e.key === 'ArrowRight' ? 1 : LEFT_TABS.length - 1)) % LEFT_TABS.length]!;
                 setLeftTab(next);
+                tabRefs.current[next]?.focus();
               }}
             >
               <button
+                ref={(el) => { tabRefs.current.graph = el; }}
                 type="button"
                 id="run-tab-graph"
                 role="tab"
+                tabIndex={leftTab === 'graph' ? 0 : -1}
                 aria-selected={leftTab === 'graph'}
                 aria-controls="run-panel-graph"
                 className={leftTab === 'graph' ? 'is-active' : ''}
@@ -778,9 +699,11 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
                 Live Graph
               </button>
               <button
+                ref={(el) => { tabRefs.current.raids = el; }}
                 type="button"
                 id="run-tab-raids"
                 role="tab"
+                tabIndex={leftTab === 'raids' ? 0 : -1}
                 aria-selected={leftTab === 'raids'}
                 aria-controls="run-panel-raids"
                 className={leftTab === 'raids' ? 'is-active' : ''}
@@ -789,9 +712,11 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
                 Raids ({detail.raids.length})
               </button>
               <button
+                ref={(el) => { tabRefs.current.reports = el; }}
                 type="button"
                 id="run-tab-reports"
                 role="tab"
+                tabIndex={leftTab === 'reports' ? 0 : -1}
                 aria-selected={leftTab === 'reports'}
                 aria-controls="run-panel-reports"
                 className={leftTab === 'reports' ? 'is-active' : ''}
@@ -828,448 +753,39 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
             </div>
           )}
 
-          {leftTab === 'raids' && (
-            <div className="stage-scroll-body" id="run-panel-raids" role="tabpanel" aria-labelledby="run-tab-raids">
-              {detail.raids.length === 0 ? (
-                <p className="empty-state">No raid iterations started yet.</p>
-              ) : (
-                <table className="runs-table compact-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Raid</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Skips</th>
-                      <th scope="col">Gold</th>
-                      <th scope="col">Elixir</th>
-                      <th scope="col">Dark</th>
-                      <th scope="col">Trophies</th>
-                      <th scope="col">Stars</th>
-                      <th scope="col">Walls</th>
-                      <th scope="col">Recovered</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.raids.map((r) => (
-                      <tr key={r.raidIndex}>
-                        <td className="mono">#{r.raidIndex}</td>
-                        <td className="mono">{r.status}</td>
-                        <td className="mono">{r.skips}</td>
-                        <td className="mono loot-gold">{fmtCompact(r.lootGold)}</td>
-                        <td className="mono loot-elixir">{fmtCompact(r.lootElixir)}</td>
-                        <td className="mono loot-dark">{fmtCompact(r.lootDark)}</td>
-                        <td className={`mono ${r.trophiesDelta >= 0 ? 'accent-emerald' : 'accent-crimson'}`}>
-                          {r.trophiesDelta > 0 ? `+${r.trophiesDelta}` : r.trophiesDelta}
-                        </td>
-                        <td className="mono accent-gold" aria-label={`${r.stars} of 3 stars`}>
-                          {'★'.repeat(r.stars)}{'☆'.repeat(Math.max(0, 3 - r.stars))}
-                        </td>
-                        <td className="mono">{r.wallsUpgraded}</td>
-                        <td className="mono">{r.recovered ? <span className="accent-amber">Recovered</span> : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
+          {leftTab === 'raids' && <RaidsLedgerTable raids={detail.raids} />}
 
-          {leftTab === 'reports' && (
-            <div className="stage-scroll-body reports-stack" id="run-panel-reports" role="tabpanel" aria-labelledby="run-tab-reports">
-              {reports.length === 0 ? (
-                <p className="empty-state">No crash recoveries recorded for this run yet. Inject a fault in Lab to see automatic recovery proofs.</p>
-              ) : (
-                [...reports].reverse().map((rep) => (
-                  <article key={rep.id} className="report-card">
-                    <div className="report-card-head">
-                      <span className="report-trigger mono">{rep.trigger}</span>
-                      <span className="mono muted">
-                        downtime {Math.round(rep.downtimeMs)}ms · PID {rep.previous.workerPid ?? '—'} → {rep.next.workerPid} · epoch {rep.previous.epoch} → {rep.next.epoch}
-                      </span>
-                    </div>
-                    <pre className="report-md mono">{rep.markdown}</pre>
-                  </article>
-                ))
-              )}
-            </div>
-          )}
+          {leftTab === 'reports' && <RecoveryReportsPanel reports={reports} />}
         </div>
 
         {/* Right Column — Clash Tablet Device Bezel + Vision X-Ray */}
-        <div className="stage-card tablet-panel">
-          <div className="stage-card-head">
-            <div className="tablet-head-left">
-              {selectedFrame ? (
-                <>
-                  <span className="mode-pill mode-snapshot mono">
-                    SNAPSHOT · R{selectedFrame.step.raidIndex} {selectedFrame.step.label} ({selectedFrame.phase})
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-quiet"
-                    onClick={() => setSelectedFrameKey(null)}
-                  >
-                    Return to Live
-                  </button>
-                </>
-              ) : (
-                <span className="mode-pill mode-live mono">
-                  <Radio size={12} aria-hidden />
-                  LIVE GAME SCREEN
-                </span>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className={`btn btn-sm${xrayOn ? ' btn-xray-on' : ''}`}
-              onClick={() => setXrayOn((v) => !v)}
-              aria-pressed={xrayOn}
-            >
-              {xrayOn ? <Eye size={13} aria-hidden /> : <EyeOff size={13} aria-hidden />}
-              Vision X-Ray {xrayOn ? 'ON' : 'OFF'}
-            </button>
-          </div>
-
-          <div className="tablet-bezel">
-            <div className="tablet-camera" aria-hidden />
-            <div className="tablet-viewport">
-              {!selectedFrame && screenOffline ? (
-                <div className="screen-offline-card">
-                  <span className="mono">GAME OFFLINE (HTTP 503)</span>
-                  <p className="muted">Circuit breaker is protecting taps until /health recovers.</p>
-                </div>
-              ) : (
-                <img
-                  src={imgSrc}
-                  width={FRAME_W}
-                  height={FRAME_H}
-                  alt={selectedFrame ? `Captured game frame ${selectedFrame.sha.slice(0, 8)}` : `Live game screen: ${activeObservation?.screen ?? 'connecting'}`}
-                  className="tablet-screen-img"
-                  onLoad={() => setScreenOffline(false)}
-                  onError={() => {
-                    if (!selectedFrame) setScreenOffline(true);
-                  }}
-                />
-              )}
-
-              {xrayOn && activeObservation && activeObservation.screen !== 'UNKNOWN' && (
-                <VisionXRayOverlay observation={activeObservation} />
-              )}
-            </div>
-            <div className="tablet-footer-bar">
-              <span className="mono muted">
-                {activeObservation
-                  ? `Classified ${activeObservation.screen} · conf ${activeObservation.confidence.toFixed(2)}`
-                  : 'Waiting for first screen observation…'}
-              </span>
-              <span className="mono muted">
-                Breaker: <strong className={system?.breaker?.state === 'OPEN' ? 'accent-amber' : 'accent-emerald'}>{system?.breaker?.state ?? 'CLOSED'}</strong>
-              </span>
-            </div>
-          </div>
-
-          {/* Live OCR Telemetry Readout */}
-          <div className="ocr-readout">
-            <div className="ocr-readout-head">
-              <span className="inspector-section-title">Engine Vision Telemetry</span>
-              <span className="muted">The engine reads these exact pixels.</span>
-            </div>
-            {activeObservation ? (
-              <div className="ocr-chips">
-                {Object.entries(activeObservation.values).map(([region, val]) => (
-                  <span key={region} className="ocr-chip mono">
-                    <span className="muted">{region}</span>
-                    <strong>{fmtNum(val)}</strong>
-                  </span>
-                ))}
-                {activeObservation.collectorsFull !== null && (
-                  <span className="ocr-chip mono">
-                    <span className="muted">collectorsFull</span>
-                    <strong className="loot-elixir">{activeObservation.collectorsFull}/3</strong>
-                  </span>
-                )}
-                {activeObservation.spellsReady !== null && (
-                  <span className="ocr-chip mono">
-                    <span className="muted">spellsReady</span>
-                    <strong className={activeObservation.spellsReady ? 'accent-emerald' : 'accent-amber'}>
-                      {activeObservation.spellsReady ? 'YES' : 'NO'}
-                    </strong>
-                  </span>
-                )}
-                {activeObservation.trophySign !== null && (
-                  <span className="ocr-chip mono">
-                    <span className="muted">trophySign</span>
-                    <strong className={activeObservation.trophySign === '+' ? 'accent-emerald' : 'accent-crimson'}>
-                      {activeObservation.trophySign}
-                    </strong>
-                  </span>
-                )}
-                {Object.keys(activeObservation.values).length === 0 &&
-                  activeObservation.collectorsFull === null &&
-                  activeObservation.spellsReady === null && (
-                    <span className="muted mono">No OCR numeric fields on {activeObservation.screen}</span>
-                  )}
-              </div>
-            ) : (
-              <p className="muted mono">Awaiting SCREEN_OBSERVED event…</p>
-            )}
-          </div>
-        </div>
+        <TabletViewer
+          selectedFrame={selectedFrame}
+          activeObservation={activeObservation}
+          screenTick={screenTick}
+          screenOffline={screenOffline}
+          xrayOn={xrayOn}
+          system={system}
+          onReturnToLive={() => setSelectedFrameKey(null)}
+          onToggleXray={() => setXrayOn((v) => !v)}
+          onScreenLoad={() => setScreenOffline(false)}
+          onScreenError={() => setScreenOffline(true)}
+        />
       </section>
 
       {/* Bottom Panel: Time Machine Frame Filmstrip + Live SSE Event Timeline */}
       <section className="run-bottom">
-        {/* Clickable Frame Thumbnails */}
-        <div className="stage-card filmstrip-card">
-          <div className="stage-card-head">
-            <h2>Captured Frames (Time Machine)</h2>
-            <span className="mono muted">{capturedFrames.length} frames · click any frame to inspect with X-Ray</span>
-          </div>
-          <div className="filmstrip-scroll" role="group" aria-label="Captured game frames">
-            <button
-              type="button"
-              className={`frame-thumb frame-thumb-live${selectedFrameKey === null ? ' is-selected' : ''}`}
-              aria-pressed={selectedFrameKey === null}
-              onClick={() => setSelectedFrameKey(null)}
-            >
-              <span className="frame-thumb-live-inner mono">
-                <Radio size={14} aria-hidden />
-                LIVE
-              </span>
-              <span className="frame-thumb-caption mono">Live Spectator</span>
-            </button>
-
-            {[...capturedFrames].reverse().slice(0, 40).map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                className={`frame-thumb${selectedFrameKey === f.key ? ' is-selected' : ''}`}
-                aria-pressed={selectedFrameKey === f.key}
-                onClick={() => setSelectedFrameKey(f.key)}
-                title={`Raid ${f.step.raidIndex} · ${f.step.label} (${f.phase}) · ${f.obs?.screen ?? 'frame'}`}
-              >
-                <img src={api.frameUrl(f.sha)} width={128} height={72} alt={`${f.step.label} ${f.phase}`} loading="lazy" />
-                <span className="frame-thumb-caption mono">
-                  R{f.step.raidIndex} · {f.obs?.screen ?? f.phase}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Filterable Live SSE Event Timeline */}
-        <div className="stage-card timeline-card">
-          <div className="stage-card-head">
-            <div className="timeline-head-left">
-              <h2>Live SSE Event Timeline</h2>
-              <span className="mono muted">{filteredEvents.length} events</span>
-            </div>
-            <div className="segmented" role="group" aria-label="Filter event types">
-              {(
-                [
-                  ['all', 'All'],
-                  ['steps', 'Steps'],
-                  ['intents', 'Intents'],
-                  ['vision', 'Vision'],
-                  ['chaos', 'Chaos/Recovery'],
-                  ['guardrails', 'Guardrails'],
-                ] as const
-              ).map(([cat, label]) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={eventFilter === cat ? 'is-active' : ''}
-                  aria-pressed={eventFilter === cat}
-                  onClick={() => setEventFilter(cat)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="timeline-scroll">
-            {filteredEvents.length === 0 ? (
-              <p className="empty-state">No events matching this filter yet.</p>
-            ) : (
-              <table className="events-table mono">
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Time</th>
-                    <th scope="col">Raid</th>
-                    <th scope="col">Event</th>
-                    <th scope="col">PID / Ep</th>
-                    <th scope="col">Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredEvents.slice(0, 200).map((ev) => (
-                    <tr key={ev.id}>
-                      <td className="muted">{ev.id}</td>
-                      <td className="muted">{fmtClock(ev.at)}</td>
-                      <td>{ev.raidIndex ? `R${ev.raidIndex}` : '—'}</td>
-                      <td>
-                        <span className={`ev-badge ev-${eventTone(ev.type)}`}>{ev.type}</span>
-                      </td>
-                      <td className="muted">
-                        {ev.workerPid ?? '—'}/{ev.epoch ?? '—'}
-                      </td>
-                      <td className="ev-detail">{describeEvent(ev)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
+        <FrameFilmstrip
+          capturedFrames={capturedFrames}
+          selectedFrameKey={selectedFrameKey}
+          onSelectFrame={setSelectedFrameKey}
+        />
+        <EventTimelinePanel
+          filteredEvents={filteredEvents}
+          eventFilter={eventFilter}
+          onFilterChange={setEventFilter}
+        />
       </section>
     </div>
-  );
-}
-
-/* ================================================================== Vision X-Ray SVG Overlay */
-
-function VisionXRayOverlay({ observation }: { observation: Observation }) {
-  if (observation.screen === 'UNKNOWN') return null;
-  const screen: ClassifiedScreen = observation.screen;
-  const anchors = SCREEN_ANCHORS[screen];
-  const ocrRegions = Object.entries(OCR_REGIONS).filter(([, r]) => r.screen === screen);
-  const indicators = Object.entries(INDICATORS).filter(([, ind]) => ind.screen === screen);
-  const buttons = Object.entries(BUTTONS).filter(([, b]) => b.screens.includes(screen));
-
-  return (
-    <svg
-      className="xray-svg"
-      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {/* Interactive buttons & deploy field */}
-      {buttons.map(([btnId, spec]) => {
-        const stroke =
-          spec.policy === 'FORBIDDEN'
-            ? '#ef4444'
-            : spec.policy === 'IRREVERSIBLE'
-              ? '#f59e0b'
-              : '#60a5fa';
-        const fill =
-          spec.policy === 'FORBIDDEN'
-            ? 'rgba(239, 68, 68, 0.16)'
-            : spec.policy === 'IRREVERSIBLE'
-              ? 'rgba(245, 158, 11, 0.10)'
-              : 'rgba(96, 165, 250, 0.08)';
-        return (
-          <g key={btnId}>
-            <rect
-              x={spec.rect.x}
-              y={spec.rect.y}
-              width={spec.rect.w}
-              height={spec.rect.h}
-              fill={fill}
-              stroke={stroke}
-              strokeWidth={2}
-              strokeDasharray={spec.policy === 'FORBIDDEN' ? '6 3' : '5 4'}
-            />
-            <rect
-              x={spec.rect.x}
-              y={Math.max(0, spec.rect.y - 16)}
-              width={Math.min(spec.rect.w + 48, btnId.length * 7 + 16)}
-              height={16}
-              fill="rgba(15, 17, 21, 0.88)"
-            />
-            <text
-              x={spec.rect.x + 4}
-              y={Math.max(12, spec.rect.y - 4)}
-              fill={stroke}
-              fontSize="11"
-              fontFamily="JetBrains Mono, monospace"
-              fontWeight="700"
-            >
-              {spec.policy === 'FORBIDDEN' ? `✕ ${btnId}` : btnId}
-            </text>
-          </g>
-        );
-      })}
-
-      {/* OCR regions + live read values */}
-      {ocrRegions.map(([regionId, reg]) => {
-        const w = reg.maxDigits * GLYPH_ADVANCE;
-        const val = observation.values[regionId];
-        const label = val !== undefined ? `${regionId}=${val.toLocaleString()}` : regionId;
-        const labelY = reg.y > 22 ? reg.y - 4 : reg.y + GLYPH_H + 13;
-        return (
-          <g key={regionId}>
-            <rect
-              x={reg.x - 2}
-              y={reg.y - 2}
-              width={w + 4}
-              height={GLYPH_H + 4}
-              fill="rgba(234, 179, 8, 0.10)"
-              stroke="#facc15"
-              strokeWidth={1.8}
-            />
-            <rect
-              x={reg.x - 2}
-              y={labelY - 12}
-              width={label.length * 6.8 + 10}
-              height={15}
-              fill="rgba(15, 17, 21, 0.92)"
-            />
-            <text
-              x={reg.x + 2}
-              y={labelY}
-              fill="#facc15"
-              fontSize="11"
-              fontFamily="JetBrains Mono, monospace"
-              fontWeight="700"
-            >
-              {label}
-            </text>
-          </g>
-        );
-      })}
-
-      {/* Indicators */}
-      {indicators.map(([indId, ind]) => {
-        const { x, y } = ind.point;
-        return (
-          <g key={indId}>
-            <polygon
-              points={`${x},${y - 9} ${x + 9},${y} ${x},${y + 9} ${x - 9},${y}`}
-              fill="rgba(217, 70, 239, 0.25)"
-              stroke="#e879f9"
-              strokeWidth={2}
-            />
-            <text
-              x={x + 12}
-              y={y + 4}
-              fill="#e879f9"
-              fontSize="10.5"
-              fontFamily="JetBrains Mono, monospace"
-              fontWeight="700"
-            >
-              {indId}
-            </text>
-          </g>
-        );
-      })}
-
-      {/* Screen anchors (5x5 sampled points) */}
-      {anchors.map((a, idx) => (
-        <g key={`${a.x}-${a.y}-${idx}`}>
-          <circle
-            cx={a.x}
-            cy={a.y}
-            r={9}
-            fill="rgba(34, 197, 94, 0.18)"
-            stroke="#4ade80"
-            strokeWidth={2}
-          />
-          <circle cx={a.x} cy={a.y} r={3} fill={PALETTE[a.color]} stroke="#0f1115" strokeWidth={1} />
-        </g>
-      ))}
-    </svg>
   );
 }

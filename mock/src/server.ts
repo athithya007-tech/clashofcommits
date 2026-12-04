@@ -76,6 +76,7 @@ export interface MockServerOptions {
   pace?: PaceConfig;
   nowFn?: () => number;
   renderFrame?: (state: GameState, village: VillageState) => Buffer;
+  adminRateLimitMax?: number;
 }
 
 export interface MockServerHandle {
@@ -115,6 +116,41 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    next();
+  });
+  // Reject non-JSON mutating requests so cross-site form/text posts cannot trigger state changes.
+  app.use((req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json')) {
+      res.status(415).json({ error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Content-Type must be application/json' } });
+      return;
+    }
+    next();
+  });
+  // Lightweight fixed-window rate limiter on /admin/* endpoints
+  const envAdminMax = Number(process.env.RATE_LIMIT_MOCK_ADMIN);
+  const adminMax = opts.adminRateLimitMax ?? (Number.isInteger(envAdminMax) && envAdminMax > 0 ? envAdminMax : 600);
+  const adminHits = new Map<string, { start: number; count: number }>();
+  app.use('/admin', (req, res, next) => {
+    const t = Date.now();
+    const key = req.socket?.remoteAddress ?? 'unknown';
+    const w = adminHits.get(key);
+    if (!w || t - w.start >= 60_000) {
+      if (adminHits.size > 128) {
+        for (const [k, entry] of adminHits) if (t - entry.start >= 60_000) adminHits.delete(k);
+      }
+      adminHits.set(key, { start: t, count: 1 });
+      next();
+      return;
+    }
+    w.count += 1;
+    if (w.count > adminMax) {
+      res.setHeader('Retry-After', String(Math.ceil((w.start + 60_000 - t) / 1000)));
+      res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'too many admin requests' } });
+      return;
+    }
     next();
   });
   app.use(express.json({ limit: '256kb' }));

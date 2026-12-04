@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import type { DB } from './db';
 import { recordEvent } from './repo';
 
-export const WORKER_SCRIPT = fileURLToPath(new URL('./worker.ts', import.meta.url));
-export const RESPAWN_MS = 1000;
+const WORKER_SCRIPT = fileURLToPath(new URL('./worker.ts', import.meta.url));
+const RESPAWN_MS = 1000;
 const ALIVE_HEARTBEAT_MS = 3000;
 
 export interface WorkerStatus {

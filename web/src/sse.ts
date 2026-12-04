@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { api, type EngineEvent, type EventType, type RunSummary, type SystemStatus } from './api';
 
-export const ALL_EVENT_TYPES: readonly EventType[] = [
+const ALL_EVENT_TYPES: readonly EventType[] = [
   'RUN_CREATED', 'RUN_DEDUPLICATED', 'RUN_STARTED', 'RUN_WAITING', 'RUN_RESUMED', 'RUN_PAUSED', 'RUN_CANCELLED',
   'RUN_COMPLETED', 'RUN_FAILED', 'RUN_NEEDS_ATTENTION', 'RUN_ABORTED_GUARDRAIL',
   'LEASE_CLAIMED', 'LEASE_RECLAIMED', 'LEASE_FENCED', 'RAIDS_REUSED',
