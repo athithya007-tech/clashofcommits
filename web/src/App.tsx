@@ -36,7 +36,7 @@ export default function App() {
   }, [route.name]);
 
   useEffect(() => {
-    if (route.name !== 'build') setHeaderActions(null);
+    if (route.name !== 'build' && route.name !== 'run') setHeaderActions(null);
   }, [route.name]);
 
   const activeWorkflowId = route.name === 'build' ? route.workflowId : DEFAULT_WORKFLOW_ID;
@@ -137,13 +137,22 @@ export default function App() {
         {route.name === 'build' ? (
           <BuildPage workflowId={route.workflowId} onToast={toast} onHeaderSlot={setHeaderActions} />
         ) : route.name === 'runs' ? (
-          <div className="main-scroll"><RunsPage /></div>
+          <div className="main-scroll"><RunsPage onToast={toast} /></div>
         ) : route.name === 'run' ? (
-          <div className="main-scroll"><RunPage runId={route.runId} lens={route.lens} stepId={route.stepId} /></div>
+          <div className="main-scroll">
+            <RunPage
+              runId={route.runId}
+              lens={route.lens}
+              stepId={route.stepId}
+              onToast={toast}
+              onHeaderSlot={setHeaderActions}
+              system={system}
+            />
+          </div>
         ) : route.name === 'lab' ? (
-          <div className="main-scroll"><LabPage /></div>
+          <div className="main-scroll"><LabPage onToast={toast} system={system} activeRun={activeRun} /></div>
         ) : route.name === 'alerts' ? (
-          <div className="main-scroll"><AlertsPage /></div>
+          <div className="main-scroll"><AlertsPage onToast={toast} /></div>
         ) : null}
       </main>
 
