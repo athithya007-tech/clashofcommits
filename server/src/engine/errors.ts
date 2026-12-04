@@ -22,6 +22,15 @@ export class TransientNetworkError extends Error {
   override readonly name = 'TransientNetworkError';
 }
 
+/**
+ * The circuit breaker (§7.7) interrupted the step: a tap failed on the network, or the breaker opened and has
+ * closed again. The walker re-runs the step from the top (its ensure() handles the reconnect popup) without
+ * spending an attempt.
+ */
+export class NetworkInterrupted extends Error {
+  override readonly name = 'NetworkInterrupted';
+}
+
 /** Reconcile verdict AMBIGUOUS (§7.5): step + run NEEDS_ATTENTION, a human decides. */
 export class Uncertain extends Error {
   override readonly name = 'Uncertain';

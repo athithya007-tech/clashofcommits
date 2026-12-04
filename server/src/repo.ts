@@ -667,6 +667,8 @@ export interface StartStepInput {
   searchAttempt: number;
   /** The row existed but was not COMPLETED (crash / retry): emit STEP_RECOVERING first. */
   recovering?: boolean;
+  /** Re-run of a RUNNING step after a network interruption (§7.7): the attempt is not incremented. */
+  sameAttempt?: boolean;
   maxAttempts?: number;
 }
 
@@ -692,9 +694,9 @@ export function startStep(db: DB, ctx: LeaseCtx, s: StartStepInput, now: number 
       }
       db.prepare(
         `UPDATE step_executions
-            SET status = 'RUNNING', attempt = attempt + 1, worker_pid = ?, lease_epoch = ?, completed_at = NULL
+            SET status = 'RUNNING', attempt = attempt + ?, worker_pid = ?, lease_epoch = ?, completed_at = NULL
           WHERE id = ?`,
-      ).run(ctx.pid, ctx.epoch, prev.id);
+      ).run(s.sameAttempt && prev.status === 'RUNNING' ? 0 : 1, ctx.pid, ctx.epoch, prev.id);
     } else {
       db.prepare(
         `INSERT INTO step_executions
@@ -1002,6 +1004,33 @@ export function appendLeaseEvent(
     const id = appendEvent(db, leaseEvent(ctx, e.type, { ...e, now }));
     if (alert) enqueueAlert(db, { ...alert, eventId: id, runId: ctx.runId, workflowName: workflowName(db, run.workflow_id) }, ctx, now);
     return id;
+  });
+}
+
+/**
+ * Circuit breaker OPEN (§7.7): BREAKER_OPENED; a RUNNING run becomes WAITING / NETWORK with RUN_WAITING.
+ * The lease is kept (the worker keeps heartbeating), so no other worker claims the run.
+ */
+export function breakerOpened(db: DB, ctx: LeaseCtx, info: { failures: number; lastError: string }, now: number = Date.now()): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    appendEvent(db, leaseEvent(ctx, 'BREAKER_OPENED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: info, now }));
+    if (run.status === 'RUNNING') {
+      db.prepare(`UPDATE workflow_runs SET status = 'WAITING', wait_reason = 'NETWORK' WHERE id = ?`).run(ctx.runId);
+      appendEvent(db, leaseEvent(ctx, 'RUN_WAITING', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: { reason: 'NETWORK' }, now }));
+    }
+  });
+}
+
+/** Circuit breaker CLOSED again: BREAKER_CLOSED; WAITING / NETWORK → RUNNING with RUN_RESUMED. */
+export function breakerClosed(db: DB, ctx: LeaseCtx, now: number = Date.now()): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    appendEvent(db, leaseEvent(ctx, 'BREAKER_CLOSED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: {}, now }));
+    if (run.status === 'WAITING' && run.wait_reason === 'NETWORK') {
+      db.prepare(`UPDATE workflow_runs SET status = 'RUNNING', wait_reason = NULL WHERE id = ?`).run(ctx.runId);
+      appendEvent(db, leaseEvent(ctx, 'RUN_RESUMED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: { fromStatus: 'WAITING', reason: 'NETWORK' }, now }));
+    }
   });
 }
 
