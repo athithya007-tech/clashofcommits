@@ -282,6 +282,17 @@ describe('navigate + gate checks (§7.4)', () => {
 // ---------------------------------------------------------------------------
 
 describe('irreversible() intent protocol (§7.5)', () => {
+  it('an APPLIED BATTLE_START with no result yet: a re-call polls the ledger for the result and never taps', async () => {
+    const step = stepFor('deploy', 'deploy_pattern');
+    const first = await exec(step).irreversible({ action: 'BATTLE_START', points, requiredScreen: 'MATCH_FOUND', expectAfter: ['IN_BATTLE', 'BATTLE_END'] });
+    expect(first.result).toBeNull();
+    const tapsBefore = game.taps.length;
+    game.battleResolvesAfterLookups = game.lookups + 2;
+    const again = await exec(step).irreversible({ action: 'BATTLE_START', points, requiredScreen: 'MATCH_FOUND', expectAfter: ['IN_BATTLE', 'BATTLE_END'] });
+    expect(again).toMatchObject({ verdict: 'APPLIED', source: 'RESPONSE', result: { stars: 2, gold: 300_000 } });
+    expect(game.taps.length).toBe(tapsBefore);
+  });
+
   it('records the intent BEFORE the tap, sends the key, runs chaos hooks in order, resolves APPLIED/RESPONSE', async () => {
     const step = stepFor('deploy', 'deploy_pattern');
     const key = intentKeyOf(step.step_key, 0);

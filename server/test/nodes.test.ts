@@ -392,6 +392,19 @@ describe('deploy_pattern', () => {
     const r = await run({ exec, config: { kind: 'deploy_pattern', patternName: 'p', points } });
     expect(r.ctxPatch?.lastBattle).toEqual({ gold: 120_000, elixir: 110_000, dark: 300, trophiesDelta: 9, stars: 1 });
   });
+  it('back on HOME after a RESPONSE verdict (no result yet): re-calls irreversible() for the ledger result', async () => {
+    const exec = new FakeExec();
+    exec.screen = 'MATCH_FOUND';
+    exec.afterIrreversible.BATTLE_START = 'HOME';
+    let calls = 0;
+    exec.onIrreversible = () => ({
+      intentKey: 'k/a0', verdict: 'APPLIED', source: 'RESPONSE', replayed: false,
+      result: ++calls === 1 ? null : { destruction: 50, stars: 1, gold: 10, elixir: 20, dark: 3, trophiesDelta: -4 },
+    });
+    const r = await run({ exec, config: { kind: 'deploy_pattern', patternName: 'p', points } });
+    expect(exec.calls.filter((c) => c.startsWith('irreversible'))).toHaveLength(2);
+    expect(r.ctxPatch?.lastBattle).toEqual({ gold: 10, elixir: 20, dark: 3, trophiesDelta: -4, stars: 1 });
+  });
   it('trophy floor runs before the deploy', async () => {
     const exec = new FakeExec();
     exec.screen = 'MATCH_FOUND';

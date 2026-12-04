@@ -4,6 +4,7 @@
 import { PACE, deployPointToPixel } from '../../../../shared/game-contract';
 import type { Observation, RunContext } from '../../../../shared/types';
 import { GameStateError } from '../errors';
+import type { IrreversibleAction } from '../executor';
 import { obsFields, trophyFloor, type KindHandler } from './common';
 
 type Base = NonNullable<RunContext['base']>;
@@ -75,10 +76,17 @@ function resultFromScreen(o: Observation): LastBattle {
 export const deployPattern: KindHandler<'deploy_pattern'> = async (x, deps) => {
   const readVillage = await trophyFloor(x);
   const points = x.node.config.points.map(deployPointToPixel);
-  const out = await x.exec.irreversible({ action: 'BATTLE_START', points, requiredScreen: 'MATCH_FOUND', expectAfter: ['IN_BATTLE', 'BATTLE_END'] });
+  const req: IrreversibleAction = { action: 'BATTLE_START', points, requiredScreen: 'MATCH_FOUND', expectAfter: ['IN_BATTLE', 'BATTLE_END'] };
+  const out = await x.exec.irreversible(req);
   // BATTLE_END is acceptable here, so the FSM waits through IN_BATTLE and never taps RETURN_HOME
   const o = await x.exec.ensure(['BATTLE_END', 'HOME'], { timeoutMs: deps.battleTimeoutMs ?? PACE.normal.battleMs + 10_000 });
-  const lastBattle = o.screen === 'BATTLE_END' ? resultFromScreen(o) : resultFromLedger(out.result);
+  let lastBattle = o.screen === 'BATTLE_END' ? resultFromScreen(o) : resultFromLedger(out.result);
+  if (!lastBattle && o.screen === 'HOME') {
+    // A reload put us on HOME and the verdict came from the tap response (no result then): the idempotent
+    // re-call polls the ledger for the result and never taps (§7.5).
+    const settled = await x.exec.irreversible(req);
+    lastBattle = resultFromLedger(settled.result);
+  }
   if (!lastBattle) throw new GameStateError(`battle ${out.intentKey}: back on HOME and the ledger has no result`);
   return {
     branch: 'out', output: { intentKey: out.intentKey, source: o.screen === 'BATTLE_END' ? 'SCREEN' : 'LEDGER', ...lastBattle },

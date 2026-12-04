@@ -251,10 +251,30 @@ export class ActionExecutor implements Exec, FactSource, FsmHost {
   async irreversible(a: IrreversibleAction): Promise<IntentOutcome> {
     const key = intentKeyOf(this.d.step.step_key, a.n ?? 0);
     const row = getIntent(this.d.db, key);
-    if (row?.status === 'APPLIED') return outcomeOf(row);
+    if (row?.status === 'APPLIED') return a.action === 'BATTLE_START' ? this.settleBattle(row) : outcomeOf(row);
     if (row?.status === 'INTENT') return this.reconcile(row, a, true);   // we crashed after recording
     if (row?.status === 'AMBIGUOUS') throw new Uncertain(`intent ${key} is AMBIGUOUS; an operator must resolve it`);
     return this.send(a, key, true);
+  }
+
+  /**
+   * An APPLIED BATTLE_START whose verdict came from the tap response has no result yet (the battle was still running).
+   * Re-calling irreversible() for it polls the ledger until the battle resolves (§7.5: the same polling reconcile does);
+   * it never taps. deploy_pattern uses this when a reload put the game back on HOME before BATTLE_END was seen.
+   */
+  private async settleBattle(row: IntentRow): Promise<IntentOutcome> {
+    const out = outcomeOf(row);
+    if (out.result !== null) return out;
+    const start = this.d.now();
+    for (;;) {
+      const led = await this.d.adapter.lookupIntent(row.intent_key);
+      if (!led.supported) return out;
+      if (led.found && led.entry.result !== null) return { ...out, result: led.entry.result };
+      if (this.d.now() - start >= this.t.ledgerPollMs) {
+        throw new GameStateError(`intent ${row.intent_key}: battle applied but no result after ${this.t.ledgerPollMs} ms`);
+      }
+      await this.d.sleep(this.t.pollMs);
+    }
   }
 
   private async send(a: IrreversibleAction, key: string, mayResend: boolean): Promise<IntentOutcome> {
