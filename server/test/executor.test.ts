@@ -30,6 +30,7 @@ import {
   type LedgerLookup,
   type TapResponse,
 } from '../src/engine/executor';
+import { screenFsm } from '../src/engine/fsm';
 import {
   claimRun,
   createRun,
@@ -422,5 +423,39 @@ describe('irreversible() intent protocol (§7.5)', () => {
       await ex.irreversible({ action: 'WALL_UPGRADE', button: 'HOME_WALL', requiredScreen: 'HOME', expectAfter: ['HOME'], n });
     }
     expect(game.taps.map((t) => t.key)).toEqual([intentKeyOf(step.step_key, 0), intentKeyOf(step.step_key, 1)]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A-08: the screen FSM wired into the executor (ensure → FSM; FSM taps pass the gate)
+// ---------------------------------------------------------------------------
+
+describe('ensure() through the screen FSM (A-08)', () => {
+  it('ARMY → HOME via ARMY_CLOSE: SCREEN_RECOVERY + a gated TAP_SENT', async () => {
+    game.screen = 'ARMY';
+    const ex = exec(stepFor('verify', 'verify_army'), { ensure: screenFsm({ reloadMs: 100 }) });
+    expect((await ex.ensure(['HOME'])).screen).toBe('HOME');
+    expect(game.taps.map((t) => t.target)).toEqual(['ARMY_CLOSE']);
+    expect(types()).toEqual(expect.arrayContaining(['SCREEN_RECOVERY', 'TAP_SENT']));
+    expect(ex.facts().guardrails!.map((d) => d.rule)).toEqual(expect.arrayContaining(['FORBIDDEN_TARGET', 'PRE_ACTION_SCREEN_ASSERTION', 'NAMED_TARGET_ONLY', 'TAP_RATE_LIMIT']));
+  });
+
+  it('GEM_CONFIRM → GEM_CANCEL with GUARDRAIL_BLOCKED and a queued GUARDRAIL_TRIGGERED alert', async () => {
+    game.screen = 'GEM_CONFIRM';
+    const ex = exec(stepFor('train', 'train_army'), { ensure: screenFsm({ reloadMs: 100 }) });
+    expect((await ex.ensure(['ARMY'])).screen).toBe('ARMY');
+    expect(game.taps.map((t) => t.target)).toEqual(['GEM_CANCEL']);
+    const ev = getEvents(db, { runId });
+    expect(ev.find((e) => e.type === 'GUARDRAIL_BLOCKED')?.payload).toMatchObject({ rule: 'ZERO_GEM_SPEND_LOCK' });
+    expect(ev.find((e) => e.type === 'SCREEN_RECOVERY')?.payload).toMatchObject({ from: 'GEM_CONFIRM', action: 'TAP_CANCEL_GEM' });
+    expect(types()).toContain('WEBHOOK_QUEUED');
+  });
+
+  it('restartApp() resets the cached observation', async () => {
+    game.screen = 'ARMY';
+    const ex = exec(stepFor('verify', 'verify_army'));
+    await ex.observe();
+    await ex.restartApp();
+    expect((await ex.observe()).screen).toBe('HOME');
   });
 });

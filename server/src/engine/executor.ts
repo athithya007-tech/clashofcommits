@@ -46,6 +46,7 @@ import {
   type StepRow,
 } from '../repo';
 import { GameStateError, GuardrailViolation, PermanentError, ResearchNeeded, Uncertain } from './errors';
+import type { FsmEvent, FsmHost } from './fsm';
 import type { FactSource } from './walker';
 
 // ---------------------------------------------------------------------------
@@ -156,7 +157,7 @@ const FRESH_MS = 1000;
 export const isPopup = (s: ScreenId): boolean => (POPUP_SCREENS as readonly ScreenId[]).includes(s);
 const BASE_SCREENS: ScreenId[] = ['HOME', 'ARMY', 'SEARCHING', 'MATCH_FOUND', 'IN_BATTLE', 'BATTLE_END'];
 
-export class ActionExecutor implements Exec, FactSource {
+export class ActionExecutor implements Exec, FactSource, FsmHost {
   private readonly decisions: GuardrailDecision[] = [];
   private readonly reconciles: ReconcileRecord[] = [];
   private lastObs: Observation | null = null;
@@ -205,6 +206,22 @@ export class ActionExecutor implements Exec, FactSource {
   async ensure(expected: ScreenId[], opts?: { timeoutMs?: number }): Promise<Observation> {
     if (this.d.ensure) return this.d.ensure(this, expected, opts);
     return this.waitFor((o) => expected.includes(o.screen), opts?.timeoutMs ?? this.t.navigateMs);
+  }
+
+  // FsmHost (§7.6): the screen FSM drives the game through this executor, so its taps pass the same gate.
+  now(): number {
+    return this.d.now();
+  }
+  sleep(ms: number): Promise<void> {
+    return this.d.sleep(ms);
+  }
+  async restartApp(): Promise<void> {
+    await this.d.adapter.restartApp();
+    this.lastObs = null;
+    this.lastObsAt = -Infinity;
+  }
+  emit(e: FsmEvent): void {
+    this.event(e.type, e.payload, e.alert);
   }
 
   guard(rule: GuardrailRule, passed: boolean, detail: string): void {
@@ -416,7 +433,7 @@ export class ActionExecutor implements Exec, FactSource {
     this.event('TAP_SENT', { target, points, intentKey, accepted: r.accepted, applied: r.applied, replayed: r.replayed });
   }
 
-  private event(type: 'TAP_SENT' | 'SCREEN_OBSERVED' | 'GUARDRAIL_BLOCKED', payload: unknown, alert?: Parameters<typeof appendLeaseEvent>[3]): void {
+  private event(type: 'TAP_SENT' | 'SCREEN_OBSERVED' | FsmEvent['type'], payload: unknown, alert?: Parameters<typeof appendLeaseEvent>[3]): void {
     appendLeaseEvent(this.d.db, this.d.claim, {
       type, raidIndex: this.d.step.raid_index, nodeId: this.d.step.node_id, payload, now: this.d.now(),
     }, alert);
