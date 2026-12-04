@@ -438,6 +438,24 @@ describe('A-T-FENCE: lease_epoch write fencing', () => {
     expect(() => commitStep(db, c, step, { branch: 'ready', output: null, guardrails: [] }, next, T0 + 3)).toThrow(InvalidTransitionOrFenced);
   });
 
+  it('INTENT_APPLIED is only for APPLIED; a NOT_APPLIED verdict comes from reconcile as INTENT_RECONCILED', () => {
+    const runId = seedRun();
+    const c = claimOrThrow(W1, T0);
+    markRunning(db, c, T0);
+    const step = startStep(db, c, { node: NODE_DEPLOY, raidIndex: 1, searchAttempt: 0 }, T0 + 1);
+    const ikey = intentKeyOf(step.step_key, 0);
+    recordIntent(db, c, { step, n: 0, action: 'BATTLE_START', target: 'FIELD', points: [{ x: 300, y: 100 }] }, T0 + 2);
+    expect(() =>
+      resolveIntent(db, c, ikey, { status: 'NOT_APPLIED', verdictSource: 'RESPONSE', replayed: false, result: null }, T0 + 3),
+    ).toThrow(/RESPONSE/);
+    resolveIntent(db, c, ikey, { status: 'NOT_APPLIED', verdictSource: 'LEDGER', replayed: false, result: null, screen: 'MATCH_FOUND' }, T0 + 3);
+    const evs = getEvents(db, { runId });
+    expect(evs.map((e) => e.type)).not.toContain('INTENT_APPLIED');
+    expect(evs.find((e) => e.type === 'INTENT_RECONCILED')?.payload).toEqual({ intentKey: ikey, verdict: 'NOT_APPLIED', source: 'LEDGER', screen: 'MATCH_FOUND' });
+    // the same key may be re-armed once for the same-key re-send
+    expect(recordIntent(db, c, { step, n: 0, action: 'BATTLE_START', target: 'FIELD', points: [{ x: 300, y: 100 }] }, T0 + 4).status).toBe('INTENT');
+  });
+
   it('an APPLIED intent is never re-armed', () => {
     const runId = seedRun();
     const c = claimOrThrow(W1, T0);

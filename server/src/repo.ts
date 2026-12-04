@@ -797,10 +797,14 @@ export interface ResolveIntentInput {
 
 /**
  * ONE tx: INTENT → APPLIED / NOT_APPLIED / AMBIGUOUS and append the event:
- * RESPONSE → INTENT_APPLIED (payload carries the status); LEDGER / SCREEN → INTENT_RECONCILED;
- * plus INTENT_REPLAYED_BY_GAME when the game answered replayed:true.
+ * RESPONSE (the tap answer said applied/replayed) → INTENT_APPLIED; it is ONLY used for APPLIED, so the
+ * timeline and I3 stay unambiguous. LEDGER / SCREEN (reconcile, §7.5) → INTENT_RECONCILED with the verdict.
+ * Plus INTENT_REPLAYED_BY_GAME when the game answered replayed:true.
  */
 export function resolveIntent(db: DB, ctx: LeaseCtx, intentKey: string, r: ResolveIntentInput, now: number = Date.now()): IntentRow {
+  if (r.verdictSource === 'RESPONSE' && r.status !== 'APPLIED') {
+    throw new Error(`resolveIntent: a RESPONSE verdict must be APPLIED; ${r.status} must be decided by reconcile (LEDGER/SCREEN)`);
+  }
   return withImmediateTx(db, () => {
     assertLease(db, ctx);
     const prev = getIntent(db, intentKey);
@@ -815,7 +819,7 @@ export function resolveIntent(db: DB, ctx: LeaseCtx, intentKey: string, r: Resol
     const where = { raidIndex: prev.raid_index, nodeId: step?.node_id ?? null, now };
     if (r.verdictSource === 'RESPONSE') {
       appendEvent(db, leaseEvent(ctx, 'INTENT_APPLIED', {
-        ...where, payload: { intentKey, action: prev.action, status: r.status, applied: r.status === 'APPLIED' },
+        ...where, payload: { intentKey, action: prev.action, source: 'RESPONSE' },
       }));
     } else {
       if (!r.screen) throw new Error(`resolveIntent: a ${r.verdictSource} verdict needs the live screen`);
@@ -976,6 +980,165 @@ export function moveCursor(
       .run(cur.nodeId, cur.raidIndex, cur.searchAttempt, cur.consecutiveSkips ?? run.consecutive_skips, ctx.runId);
     appendEvent(db, leaseEvent(ctx, eventType, { raidIndex: cur.raidIndex, nodeId: cur.nodeId, payload, now }));
   });
+}
+
+/** Append one event under the lease fence (executor facts: TAP_SENT, SCREEN_OBSERVED, GUARDRAIL_BLOCKED, …). */
+export function appendLeaseEvent(
+  db: DB,
+  ctx: LeaseCtx,
+  e: Omit<EventInput, 'runId' | 'workerPid' | 'epoch'>,
+  alert?: AlertSpec,
+): number {
+  return withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    const now = e.now ?? Date.now();
+    const id = appendEvent(db, leaseEvent(ctx, e.type, { ...e, now }));
+    if (alert) enqueueAlert(db, { ...alert, eventId: id, runId: ctx.runId, workflowName: workflowName(db, run.workflow_id) }, ctx, now);
+    return id;
+  });
+}
+
+/** Facts gathered while a step ran, persisted on its failure paths too. */
+export interface StepFacts {
+  guardrails?: GuardrailDecision[];
+  reconcile?: ReconcileRecord[];
+}
+
+function saveFacts(db: DB, stepId: string, f: StepFacts): void {
+  if (f.guardrails) db.prepare(`UPDATE step_executions SET guardrail_json = ? WHERE id = ?`).run(JSON.stringify(f.guardrails), stepId);
+  if (f.reconcile) db.prepare(`UPDATE step_executions SET reconcile_json = ? WHERE id = ?`).run(JSON.stringify(f.reconcile), stepId);
+}
+
+function stepInRun(db: DB, ctx: LeaseCtx, stepId: string): StepRow {
+  const s = getStepById(db, stepId);
+  if (!s || s.run_id !== ctx.runId) throw new InvalidTransitionOrFenced(`step ${stepId} not found in run ${ctx.runId}`);
+  return s;
+}
+
+/** Pause at a step boundary: PAUSED, pause_requested=0, lease released, RUN_PAUSED. */
+export function pauseRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    db.prepare(`UPDATE workflow_runs SET status = 'PAUSED', pause_requested = 0, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`).run(ctx.runId);
+    appendEvent(db, leaseEvent(ctx, 'RUN_PAUSED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: {}, now }));
+  });
+}
+
+/**
+ * Guardrail stop (§7.4, §7.11): the step (if any) BLOCKED, the current raid ABORTED, run ABORTED_GUARDRAIL,
+ * lease released; GUARDRAIL_ABORTED + RUN_ABORTED_GUARDRAIL (+ STEP_BLOCKED) and a GUARDRAIL_TRIGGERED alert.
+ */
+export function abortGuardrail(
+  db: DB,
+  ctx: LeaseCtx,
+  a: { rule: GuardrailDecision['rule']; detail: string; stepId?: string } & StepFacts,
+  now: number = Date.now(),
+): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    let nodeId: string | null = run.cursor_node_id;
+    if (a.stepId) {
+      const s = stepInRun(db, ctx, a.stepId);
+      nodeId = s.node_id;
+      saveFacts(db, s.id, a);
+      db.prepare(`UPDATE step_executions SET status = 'BLOCKED', error_class = 'GUARDRAIL', last_error = ?, completed_at = ? WHERE id = ?`)
+        .run(`${a.rule}: ${a.detail}`, now, s.id);
+      appendEvent(db, leaseEvent(ctx, 'STEP_BLOCKED', { raidIndex: s.raid_index, nodeId, payload: { stepKey: s.step_key, rule: a.rule, detail: a.detail }, now }));
+    }
+    db.prepare(`UPDATE raid_iterations SET status = 'ABORTED', completed_at = ? WHERE run_id = ? AND raid_index = ? AND status = 'IN_PROGRESS'`)
+      .run(now, ctx.runId, run.raid_index);
+    db.prepare(
+      `UPDATE workflow_runs SET status = 'ABORTED_GUARDRAIL', error_message = ?, completed_at = ?, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`,
+    ).run(`${a.rule}: ${a.detail}`, now, ctx.runId);
+    appendEvent(db, leaseEvent(ctx, 'GUARDRAIL_ABORTED', { raidIndex: run.raid_index, nodeId, payload: { rule: a.rule, detail: a.detail }, now }));
+    const eventId = appendEvent(db, leaseEvent(ctx, 'RUN_ABORTED_GUARDRAIL', { raidIndex: run.raid_index, nodeId, payload: { rule: a.rule, detail: a.detail }, now }));
+    enqueueAlert(db, {
+      kind: 'GUARDRAIL_TRIGGERED', eventId, runId: ctx.runId, workflowName: workflowName(db, run.workflow_id),
+      title: `Guardrail stopped the run: ${a.rule}`, description: a.detail,
+      fields: [{ name: 'Raid', value: String(run.raid_index), inline: true }],
+    }, ctx, now);
+  });
+}
+
+/** GAME_STATE (or transient) error with attempts left: step RETRYING, run sleeps until now+delay, lease released. */
+export function scheduleStepRetry(
+  db: DB,
+  ctx: LeaseCtx,
+  stepId: string,
+  info: { error: string; errorClass: ErrorClass; delayMs: number } & StepFacts,
+  now: number = Date.now(),
+): void {
+  withImmediateTx(db, () => {
+    assertLease(db, ctx);
+    const s = stepInRun(db, ctx, stepId);
+    if (s.status !== 'RUNNING') throw new InvalidTransitionOrFenced(`step ${s.step_key} is ${s.status}, not RUNNING`);
+    saveFacts(db, s.id, info);
+    db.prepare(`UPDATE step_executions SET status = 'RETRYING', last_error = ?, error_class = ? WHERE id = ?`).run(info.error, info.errorClass, s.id);
+    db.prepare(`UPDATE workflow_runs SET next_wake_at = ?, ${RELEASE_LEASE} WHERE id = ?`).run(now + info.delayMs, ctx.runId);
+    appendEvent(db, leaseEvent(ctx, 'STEP_RETRY_SCHEDULED', {
+      raidIndex: s.raid_index, nodeId: s.node_id, now,
+      payload: { stepKey: s.step_key, attempt: s.attempt, maxAttempts: s.max_attempts, delayMs: info.delayMs, wakeAt: now + info.delayMs, error: info.error, errorClass: info.errorClass },
+    }));
+  });
+}
+
+/** PERMANENT error: step FAILED, run FAILED, lease released; STEP_FAILED + RUN_FAILED + alert. */
+export function failStep(
+  db: DB,
+  ctx: LeaseCtx,
+  stepId: string,
+  info: { error: string; errorClass: ErrorClass } & StepFacts,
+  now: number = Date.now(),
+): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    const s = stepInRun(db, ctx, stepId);
+    saveFacts(db, s.id, info);
+    db.prepare(`UPDATE step_executions SET status = 'FAILED', last_error = ?, error_class = ?, completed_at = ? WHERE id = ?`)
+      .run(info.error, info.errorClass, now, s.id);
+    const message = `${s.label}: ${info.errorClass}: ${info.error}`;
+    db.prepare(`UPDATE workflow_runs SET status = 'FAILED', error_message = ?, completed_at = ?, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`)
+      .run(message, now, ctx.runId);
+    const at = { raidIndex: s.raid_index, nodeId: s.node_id, now };
+    appendEvent(db, leaseEvent(ctx, 'STEP_FAILED', { ...at, payload: { stepKey: s.step_key, error: info.error, errorClass: info.errorClass, attempt: s.attempt } }));
+    const eventId = appendEvent(db, leaseEvent(ctx, 'RUN_FAILED', { ...at, payload: { error: message } }));
+    enqueueAlert(db, {
+      kind: 'RUN_FAILED', eventId, runId: ctx.runId, workflowName: workflowName(db, run.workflow_id),
+      title: 'Run failed', description: message, fields: [{ name: 'Step', value: s.step_key }],
+    }, ctx, now);
+  });
+}
+
+/** UNCERTAIN (reconcile AMBIGUOUS) or GAME_STATE retries exhausted: step + run NEEDS_ATTENTION, lease released, alert. */
+export function markStepNeedsAttention(
+  db: DB,
+  ctx: LeaseCtx,
+  stepId: string,
+  info: { error: string; errorClass: ErrorClass } & StepFacts,
+  now: number = Date.now(),
+): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    const s = stepInRun(db, ctx, stepId);
+    saveFacts(db, s.id, info);
+    db.prepare(`UPDATE step_executions SET status = 'NEEDS_ATTENTION', last_error = ?, error_class = ? WHERE id = ?`)
+      .run(info.error, info.errorClass, s.id);
+    const message = `${s.label}: ${info.error}`;
+    db.prepare(`UPDATE workflow_runs SET status = 'NEEDS_ATTENTION', error_message = ?, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`)
+      .run(message, ctx.runId);
+    const at = { raidIndex: s.raid_index, nodeId: s.node_id, now };
+    appendEvent(db, leaseEvent(ctx, 'STEP_NEEDS_ATTENTION', { ...at, payload: { stepKey: s.step_key, error: info.error, errorClass: info.errorClass } }));
+    const eventId = appendEvent(db, leaseEvent(ctx, 'RUN_NEEDS_ATTENTION', { ...at, payload: { error: message } }));
+    enqueueAlert(db, {
+      kind: 'RUN_NEEDS_ATTENTION', eventId, runId: ctx.runId, workflowName: workflowName(db, run.workflow_id),
+      title: 'Run needs attention', description: message, fields: [{ name: 'Step', value: s.step_key }],
+    }, ctx, now);
+  });
+}
+
+/** Intents recorded by one step, in creation order. */
+export function getStepIntents(db: DB, stepId: string): IntentRow[] {
+  return db.prepare(`SELECT * FROM action_intents WHERE step_id = ? ORDER BY created_at, rowid`).all(stepId) as IntentRow[];
 }
 
 /** Finalize: run COMPLETED, cursor NULL, lease released; RUN_COMPLETED + its alert in the same tx. */
