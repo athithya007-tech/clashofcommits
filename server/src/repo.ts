@@ -1476,6 +1476,45 @@ export function setScheduleEnabled(db: DB, id: string, enabled: boolean, nextRun
   });
 }
 
+export interface ScheduleFire {
+  scheduleId: string;
+  workflowId: string;
+  triggerKey: string;
+  runId: string | null;
+  deduplicated: boolean;
+  skipped: 'NOT_PUBLISHED' | null;
+  nextRunAt: number | null;
+}
+
+/**
+ * §8.1 scheduler tick, ONE BEGIN IMMEDIATE tx: every enabled schedule with next_run_at <= now creates a SCHEDULE run
+ * (trigger_key = schedule:<id>:<next_run_at>) against the latest published version, or is skipped if none exists.
+ * next_run_at is then recomputed from *now* (so a schedule missed during downtime fires once) and last_fired_at set.
+ * `nextRun(expr, now)` must be synchronous (croner); null disables the schedule (it never fires again).
+ */
+export function fireDueSchedules(db: DB, now: number, nextRun: (cronExpr: string, from: number) => number | null): ScheduleFire[] {
+  return withImmediateTx(db, () => {
+    const due = db
+      .prepare(`SELECT * FROM schedules WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at, id`)
+      .all(now) as ScheduleRow[];
+    const out: ScheduleFire[] = [];
+    for (const s of due) {
+      const triggerKey = `schedule:${s.id}:${s.next_run_at}`;
+      const published = db.prepare(`SELECT 1 FROM workflow_versions WHERE workflow_id = ? LIMIT 1`).get(s.workflow_id) !== undefined;
+      const created = published ? createRun(db, { workflowId: s.workflow_id, triggerKind: 'SCHEDULE', triggerKey }, now) : null;
+      let next: number | null = null;
+      try { next = nextRun(s.cron_expr, now); } catch { next = null; }
+      db.prepare(`UPDATE schedules SET next_run_at = COALESCE(?, next_run_at), enabled = ?, last_fired_at = COALESCE(?, last_fired_at) WHERE id = ?`)
+        .run(next, next === null ? 0 : 1, created ? now : null, s.id);
+      out.push({
+        scheduleId: s.id, workflowId: s.workflow_id, triggerKey, runId: created?.runId ?? null,
+        deduplicated: created?.deduplicated ?? false, skipped: created ? null : 'NOT_PUBLISHED', nextRunAt: next,
+      });
+    }
+    return out;
+  });
+}
+
 export function deleteSchedule(db: DB, id: string): boolean {
   return withImmediateTx(db, () => db.prepare(`DELETE FROM schedules WHERE id = ?`).run(id).changes === 1);
 }

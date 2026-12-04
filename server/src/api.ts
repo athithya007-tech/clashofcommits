@@ -12,7 +12,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nanoid } from 'nanoid';
 import type { z } from 'zod';
-import { computeInvariants, fetchEvidence } from '../../scripts/verify';
 import { validateGraph } from '../../shared/graph';
 import {
   CreateChaosFlagRequest, CreateRunRequest, CreateScheduleRequest, CreateWorkflowRequest, DemoResetRequest, GameChaosState,
@@ -24,6 +23,7 @@ import {
 } from '../../shared/types';
 import { createOutbox, WEBHOOK_SETTING } from './alerts/outbox';
 import { bootRecovery } from './boot';
+import { computeInvariants, fetchEvidence } from './invariants';
 import { dataDir, openEngineDb, type DB } from './db';
 import {
   activeRunCount, addChaosFlag, cancelRun, createRun, createSchedule, createWorkflow, deleteChaosFlag, deleteSchedule,
@@ -36,6 +36,7 @@ import {
 import { sampleInput } from './sandbox/quickjs';
 import { REDTEAM, redteamCases } from './sandbox/redteam';
 import { runScriptIsolated } from './sandbox/runner';
+import { createScheduler } from './scheduler';
 import { createSseHub, type SseHub } from './sse';
 import { createSupervisor, type Supervisor } from './supervisor';
 
@@ -645,6 +646,7 @@ export async function main(): Promise<void> {
   await api.refreshSystem().catch(() => undefined);
   setInterval(() => void api.refreshSystem().catch(() => undefined), 1000);
   createOutbox({ db }).start();
+  createScheduler({ db }).start();
   const port = Number(process.env.API_PORT ?? 4000);
   const host = process.env.BIND_HOST ?? '127.0.0.1';
   await listen(api.app, port, host);
