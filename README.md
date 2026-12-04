@@ -10,7 +10,7 @@ it picks up exactly where it stopped. No finished raid is repeated and no gem is
 
 <br/>
 
-[![Tests](https://img.shields.io/badge/tests-321%20passing-4c9a14?style=flat-square)](#proof)
+[![Tests](https://img.shields.io/badge/tests-323%20passing-4c9a14?style=flat-square)](#proof)
 [![Invariants](https://img.shields.io/badge/invariants-8%2F8%20green-4c9a14?style=flat-square)](#proof)
 [![Gems](https://img.shields.io/badge/gems%20spent-0%20%C2%B7%20locked-e8940c?style=flat-square)](#safety)
 [![Sandbox](https://img.shields.io/badge/scripts-QuickJS%20%2F%20WASM-a41ec0?style=flat-square)](#safety)
@@ -99,7 +99,7 @@ Halfway through raid 4, the network drops and the server is killed:
 - **Schedules** take a cron expression and preview the next three fire times. Graph validation is shared by the
   server and the editor, so the UI never accepts a graph the engine would reject.
 
-<sub>`web/src/pages/BuildPage.tsx` · `web/src/builder/` · `shared/graph.ts` · `shared/templates/`</sub>
+Source: `web/src/pages/BuildPage.tsx` · `web/src/builder/` · `shared/graph.ts` · `shared/templates/`
 
 <a id="safety"></a>
 
@@ -120,7 +120,7 @@ with no host access at all: no `require`, `fetch`, `process`, timers or engine h
 to `no` and the run continues. An 11-case red-team suite (infinite loop, memory bomb, recursion, prototype pollution,
 constructor escape and more) runs in the test suite and from the Lab page.
 
-<sub>`server/src/sandbox/` · `shared/types.ts` (`Guardrails`)</sub>
+Source: `server/src/sandbox/` · `shared/types.ts` (`Guardrails`)
 
 <a id="debugging"></a>
 
@@ -134,7 +134,7 @@ constructor escape and more) runs in the test suite and from the Lab page.
 - **Recovery reports:** one incident card per outage, covering downtime, reused raids, reconciled intents and popups handled.
 - **Templates** to start from, a **Fault Lab** to inject outages, and **Discord alerts** with retries and rate-limit handling.
 
-<sub>`web/src/pages/RunPage.tsx` · `RunsPage.tsx` · `LabPage.tsx` · `AlertsPage.tsx` · `server/src/alerts/outbox.ts`</sub>
+Source: `web/src/pages/RunPage.tsx` · `RunsPage.tsx` · `LabPage.tsx` · `AlertsPage.tsx` · `server/src/alerts/outbox.ts`
 
 <a id="architecture"></a>
 
@@ -214,7 +214,7 @@ open the **Lab** and use *Kill worker*, *Kill server*, *Network down*, *Gem popu
 
 ## <img src="docs/assets/icons/proof.svg" width="28" align="absmiddle"/> Proof
 
-**321 automated tests** (300 engine, 16 game, 5 web), including end-to-end kill-and-restart recovery, chaos
+**323 automated tests** (301 engine, 17 game, 5 web), including end-to-end kill-and-restart recovery, chaos
 scenarios, the sandbox red team and static security scans. Every run can be checked against eight invariants,
 computed the same way by `GET /api/runs/:id/invariants` and `npm run verify`:
 
@@ -258,8 +258,4 @@ scripts/       guardian · outage drill · verify · reset
 
 ---
 
-<sub>**Fan content disclaimer.** RaidLedger is a non-commercial, educational project. It is not affiliated with,
-endorsed, sponsored or specifically approved by Supercell, and Supercell is not responsible for it. *Clash of Clans*
-is a trademark of Supercell. The game sprites in `mock/assets/` are Supercell material, used here under the
-Fan Content Policy; the banner and icons are original artwork. RaidLedger never connects to the real game or any
-account. See [Supercell's Fan Content Policy](https://supercell.com/en/fan-content-policy/).</sub>
+> **Fan content disclaimer.** RaidLedger is a non-commercial, educational project. It is not affiliated with, endorsed, sponsored or specifically approved by Supercell, and Supercell is not responsible for it. *Clash of Clans* is a trademark of Supercell. The game sprites in `mock/assets/` are Supercell material, used here under the Fan Content Policy; the banner and icons are original artwork. RaidLedger never connects to the real game or any account. See [Supercell's Fan Content Policy](https://supercell.com/en/fan-content-policy/).
