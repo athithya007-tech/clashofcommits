@@ -1,0 +1,13 @@
+{
+  "screen": "HOME",
+  "values": {
+    "home.gold": 1200000,
+    "home.elixir": 1100000,
+    "home.dark": 20000,
+    "home.gems": 500,
+    "home.trophies": 2150
+  },
+  "collectorsFull": null,
+  "spellsReady": null,
+  "trophySign": null
+}

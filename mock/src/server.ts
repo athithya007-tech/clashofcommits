@@ -1,380 +1,409 @@
 /**
- * Mock external services (SPEC.md §4.2, §6.7) — the "external world".
- * Runs as its own process on :4010 with its own mock.db. It never opens engine.db,
- * so an engine crash can never roll back an external side effect.
- *
- * Env: MOCK_DB (default <repo>/mock.db), MOCK_PORT (default 4010), MOCK_SLOW_MS (default 5000).
+ * RaidLedger game testbed HTTP server on :4010 (PRD §6.8, §11 SEC-1/SEC-3/SEC-10).
+ * Worker-facing endpoints: GET /health, GET /screen.png, POST /input/tap, POST /input/taps,
+ *                          GET /ledger/:key, POST /device/restart-app.
+ * Admin endpoints:         GET /admin/evidence, GET/POST /admin/chaos, POST /admin/reset.
  */
-import Database from 'better-sqlite3';
-import express, { type Request, type Response } from 'express';
-import { createHash, randomInt } from 'node:crypto';
+import express, { type Express, type Request, type Response } from 'express';
 import type { Server } from 'node:http';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+import { applyChaosFault, getChaosState } from './chaos';
+import { hitTestSingleTap, isPointInField } from './hit';
+import { getEvidence, logTap, lookupLedger, recordTapRejectedWhileDown, tryReplayIntent } from './ledger';
+import { renderScreenPng } from './render';
+import { applyAction, tick } from './rules';
+import {
+  DEFAULT_SEED,
+  FRAME_H,
+  FRAME_W,
+  applyRestartOverlay,
+  defaultMockDbPath,
+  getGameState,
+  getVillage,
+  openMockDb,
+  resetMockDb,
+  resolvePace,
+  withImmediateTx,
+  type GameState,
+  type MockDB,
+  type PaceConfig,
+  type TapResponse,
+  type VillageState,
+} from './state';
 
-type DB = Database.Database;
+const TapBodySchema = z.object({
+  x: z.number().int().min(0).max(FRAME_W - 1),
+  y: z.number().int().min(0).max(FRAME_H - 1),
+});
 
-export const SERVICES = ['tickets', 'email', 'sheet'] as const;
-export type Service = (typeof SERVICES)[number];
-export const FAULT_MODES = ['HEALTHY', 'OUTAGE_503', 'PERMANENT_400', 'SLOW_TIMEOUT'] as const;
-export type FaultMode = (typeof FAULT_MODES)[number];
-type Outcome = 'CREATED' | 'REPLAYED' | 'REJECTED_503' | 'REJECTED_400' | 'CONFLICT_409' | 'SLOW_TIMEOUT';
+const TapsBodySchema = z.object({
+  points: z
+    .array(
+      z.object({
+        x: z.number().int().min(0).max(FRAME_W - 1),
+        y: z.number().int().min(0).max(FRAME_H - 1),
+      }),
+    )
+    .min(1)
+    .max(40),
+});
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ChaosBodySchema = z.object({
+  fault: z.enum([
+    'NETWORK_DOWN',
+    'CONNECTION_LOST',
+    'RELOAD_POPUP',
+    'EMULATOR_FREEZE',
+    'LOW_LOOT_STREAK',
+    'GEM_POPUP_TRAP',
+    'BATTLE_DISCONNECT',
+    'CLEAR_ALL',
+  ]),
+  durationMs: z.number().int().min(1).max(120_000).optional(),
+  count: z.number().int().min(1).max(200).optional(),
+});
 
-export function defaultMockDbPath(): string {
-  return process.env.MOCK_DB ? resolve(process.env.MOCK_DB) : resolve(REPO_ROOT, 'mock.db');
-}
-
-// §4.2 verbatim.
-const MOCK_SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS tickets (
-  id TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL,
-  idempotency_key TEXT UNIQUE,
-  request_hash TEXT NOT NULL,
-  response_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS emails (
-  id TEXT PRIMARY KEY, order_id TEXT NOT NULL, to_addr TEXT NOT NULL,
-  idempotency_key TEXT UNIQUE, request_hash TEXT NOT NULL, response_json TEXT NOT NULL, created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sheet_rows (
-  id TEXT PRIMARY KEY, order_id TEXT NOT NULL, ticket_id TEXT NOT NULL,
-  idempotency_key TEXT UNIQUE, request_hash TEXT NOT NULL, response_json TEXT NOT NULL, created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS requests (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  service TEXT NOT NULL,
-  order_id TEXT, idempotency_key TEXT,
-  outcome TEXT NOT NULL CHECK (outcome IN ('CREATED','REPLAYED','REJECTED_503','REJECTED_400','CONFLICT_409','SLOW_TIMEOUT')),
-  created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS fault_modes (
-  service TEXT PRIMARY KEY,
-  mode TEXT NOT NULL CHECK (mode IN ('HEALTHY','OUTAGE_503','PERMANENT_400','SLOW_TIMEOUT'))
-);
-`;
-
-export function openMockDb(path: string = defaultMockDbPath()): DB {
-  const db = new Database(path);
-  db.pragma('journal_mode = WAL');
-  db.pragma('synchronous = FULL');
-  db.pragma('busy_timeout = 5000');
-  db.exec(MOCK_SCHEMA_SQL);
-  const seed = db.prepare(`INSERT OR IGNORE INTO fault_modes (service, mode) VALUES (?, 'HEALTHY')`);
-  for (const s of SERVICES) seed.run(s);
-  return db;
-}
-
-// ---------------------------------------------------------------------------
-// Per-service definitions
-// ---------------------------------------------------------------------------
-
-type Body = Record<string, unknown>;
-
-interface ServiceDef {
-  table: 'tickets' | 'emails' | 'sheet_rows';
-  /** Returns an error string if the body is invalid. */
-  validate(body: Body): string | null;
-  /** Build the new row id + stored response. */
-  build(body: Body, orderNum: string): { id: string; response: Record<string, unknown> };
-  /** Insert the row (extra columns differ per table). */
-  insert(db: DB, row: { id: string; body: Body; key: string | null; hash: string; responseJson: string; now: number }): void;
-}
-
-const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const SERVICE_DEFS: Record<Service, ServiceDef> = {
-  tickets: {
-    table: 'tickets',
-    validate: (b) => (isStr(b.orderId) ? null : 'orderId is required'),
-    build: (_b, n) => {
-      const id = `QR-${n}-${suffix()}`;
-      return { id, response: { ticketId: id, qrCode: `stepledger://ticket/${id}` } };
-    },
-    insert: (db, r) =>
-      db
-        .prepare(`INSERT INTO tickets (id, order_id, idempotency_key, request_hash, response_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(r.id, r.body.orderId, r.key, r.hash, r.responseJson, r.now),
-  },
-  email: {
-    table: 'emails',
-    validate: (b) => {
-      if (!isStr(b.orderId)) return 'orderId is required';
-      if (!isStr(b.to) || !EMAIL_RE.test(b.to)) return 'to must be a valid email address';
-      if (!isStr(b.ticketId)) return 'ticketId is required';
-      return null;
-    },
-    build: (b, n) => {
-      const id = `EM-${n}-${suffix()}`;
-      return { id, response: { emailId: id, to: b.to } };
-    },
-    insert: (db, r) =>
-      db
-        .prepare(`INSERT INTO emails (id, order_id, to_addr, idempotency_key, request_hash, response_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(r.id, r.body.orderId, r.body.to, r.key, r.hash, r.responseJson, r.now),
-  },
-  sheet: {
-    table: 'sheet_rows',
-    validate: (b) => {
-      if (!isStr(b.orderId)) return 'orderId is required';
-      if (!isStr(b.ticketId)) return 'ticketId is required';
-      if (!isStr(b.email)) return 'email is required';
-      return null;
-    },
-    build: (_b, n) => {
-      const id = `ROW-${n}-${suffix()}`;
-      return { id, response: { rowId: id } };
-    },
-    insert: (db, r) =>
-      db
-        .prepare(`INSERT INTO sheet_rows (id, order_id, ticket_id, idempotency_key, request_hash, response_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(r.id, r.body.orderId, r.body.ticketId, r.key, r.hash, r.responseJson, r.now),
-  },
-};
-
-const SUFFIX_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function suffix(): string {
-  let s = '';
-  for (let i = 0; i < 3; i++) s += SUFFIX_CHARS[randomInt(SUFFIX_CHARS.length)];
-  return s;
-}
-
-/** 'ORD-901' → '901'. Falls back to a sanitized order id if it has no digits. */
-function orderNumber(orderId: string): string {
-  const digits = orderId.match(/\d+/g)?.join('');
-  return digits && digits.length > 0 ? digits : orderId.replace(/[^A-Za-z0-9]/g, '').slice(0, 12) || 'X';
-}
-
-// ---------------------------------------------------------------------------
-// App
-// ---------------------------------------------------------------------------
+const ResetBodySchema = z
+  .object({
+    seed: z.number().int().optional(),
+  })
+  .optional();
 
 export interface MockServerOptions {
   dbPath?: string;
-  /** Delay before responding in SLOW_TIMEOUT mode (§6.7: 5 s). */
-  slowMs?: number;
+  seed?: number;
+  pace?: PaceConfig;
+  nowFn?: () => number;
+  renderFrame?: (state: GameState, village: VillageState) => Buffer;
 }
 
-export interface MockServer {
-  app: express.Express;
-  db: DB;
-  listen(port?: number): Promise<{ server: Server; port: number }>;
-  close(): Promise<void>;
+export interface MockServerHandle {
+  app: Express;
+  db: MockDB;
+  start: (port?: number, host?: string) => Promise<{ port: number; host: string }>;
+  close: () => Promise<void>;
 }
 
-export function createMockServer(opts: MockServerOptions = {}): MockServer {
-  const db = openMockDb(opts.dbPath ?? defaultMockDbPath());
-  const slowMs = opts.slowMs ?? Number(process.env.MOCK_SLOW_MS ?? 5000);
-  let server: Server | null = null;
+function readIdempotencyKey(req: Request): string | undefined {
+  const raw = req.header('Idempotency-Key');
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
-  const logRequest = db.prepare(
-    `INSERT INTO requests (service, order_id, idempotency_key, outcome, created_at) VALUES (?, ?, ?, ?, ?)`,
-  );
-  const getMode = db.prepare(`SELECT mode FROM fault_modes WHERE service = ?`).pluck();
-  const log = (service: Service, orderId: string | null, key: string | null, outcome: Outcome) =>
-    logRequest.run(service, orderId, key, outcome, Date.now());
+export function createMockServer(opts: MockServerOptions = {}): MockServerHandle {
+  const dbPath = opts.dbPath ?? defaultMockDbPath();
+  const initialSeed = opts.seed ?? DEFAULT_SEED;
+  const pace = opts.pace ?? resolvePace();
+  const nowFn = opts.nowFn ?? (() => Date.now());
+  const renderFrame = opts.renderFrame ?? renderScreenPng;
 
-  function faultModes(): Record<Service, FaultMode> {
-    const rows = db.prepare(`SELECT service, mode FROM fault_modes`).all() as { service: Service; mode: FaultMode }[];
-    const out = { tickets: 'HEALTHY', email: 'HEALTHY', sheet: 'HEALTHY' } as Record<Service, FaultMode>;
-    for (const r of rows) out[r.service] = r.mode;
-    return out;
-  }
+  const db = openMockDb(dbPath, initialSeed);
+  applyRestartOverlay(db);
 
-  /**
-   * §6.7 steps 2–4 in one IMMEDIATE tx, so the lookup and the insert can't interleave.
-   * The effect is committed when this returns.
-   */
-  const applyEffect = db.transaction(
-    (service: Service, body: Body, key: string | null): { status: 200 | 201 | 409; payload: Record<string, unknown> } => {
-      const def = SERVICE_DEFS[service];
-      const orderId = body.orderId as string;
-      const hash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
-
-      if (key !== null) {
-        const existing = db
-          .prepare(`SELECT request_hash, response_json FROM ${def.table} WHERE idempotency_key = ?`)
-          .get(key) as { request_hash: string; response_json: string } | undefined;
-        if (existing) {
-          if (existing.request_hash === hash) {
-            log(service, orderId, key, 'REPLAYED');
-            return { status: 200, payload: { ...JSON.parse(existing.response_json), replayed: true } };
-          }
-          log(service, orderId, key, 'CONFLICT_409');
-          return { status: 409, payload: { error: 'IDEMPOTENCY_KEY_CONFLICT', message: 'Idempotency-Key reused with a different request body' } };
-        }
-      }
-
-      const { id, response } = def.build(body, orderNumber(orderId));
-      const stored = { ...response, orderId };
-      def.insert(db, { id, body, key, hash, responseJson: JSON.stringify(stored), now: Date.now() });
-      log(service, orderId, key, 'CREATED');
-      return { status: 201, payload: { ...stored, replayed: false } };
-    },
-  );
+  let cachedVersion = -1;
+  let cachedPng: Buffer | null = null;
+  let frozenPng: Buffer | null = null;
 
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '256kb' }));
 
-  for (const service of SERVICES) {
-    app.post(`/${service}`, async (req: Request, res: Response) => {
-      const body: Body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Body) : {};
-      const rawKey = req.get('Idempotency-Key');
-      const key = rawKey && rawKey.trim().length > 0 ? rawKey.trim() : null;
-      const orderId = isStr(body.orderId) ? body.orderId : null;
-      const mode = (getMode.get(service) as FaultMode | undefined) ?? 'HEALTHY';
+  // Advance timers on every HTTP request (PRD §6.7)
+  app.use((_req, _res, next) => {
+    tick(db, nowFn(), pace);
+    next();
+  });
 
-      // §6.7 step 1: fault modes that reject before any effect.
-      if (mode === 'OUTAGE_503') {
-        log(service, orderId, key, 'REJECTED_503');
-        res.status(503).json({ error: 'SERVICE_UNAVAILABLE', service });
-        return;
-      }
-      if (mode === 'PERMANENT_400') {
-        log(service, orderId, key, 'REJECTED_400');
-        res.status(400).json({ error: 'BAD_REQUEST', message: `${service} rejected the request (PERMANENT_400 fault mode)` });
-        return;
-      }
+  const isNetworkDown = (now: number): boolean => getGameState(db).networkDownUntil > now;
+  const isFrozen = (now: number): boolean => getGameState(db).frozenUntil > now;
 
-      const invalid = SERVICE_DEFS[service].validate(body);
-      if (invalid) {
-        log(service, orderId, key, 'REJECTED_400');
-        res.status(400).json({ error: 'BAD_REQUEST', message: invalid });
-        return;
-      }
+  // -------------------------------------------------------------------------
+  // Worker-facing endpoints (PRD §6.8)
+  // -------------------------------------------------------------------------
 
-      // Steps 2–4: commit the effect (or replay / conflict).
-      const result = applyEffect.immediate(service, body, key);
-
-      // Step 5: SLOW_TIMEOUT — effect is already committed; delay the response past the caller's timeout.
-      if (mode === 'SLOW_TIMEOUT') {
-        log(service, orderId, key, 'SLOW_TIMEOUT');
-        await new Promise((r) => setTimeout(r, slowMs));
-        if (res.destroyed || res.writableEnded) return; // caller gave up; the effect still happened
-      }
-      res.status(result.status).json(result.payload);
-    });
-  }
-
-  app.get('/health', (_req, res) => {
+  app.get('/health', (_req: Request, res: Response) => {
+    if (isNetworkDown(nowFn())) {
+      res.status(503).json({ ok: false, error: 'NETWORK_DOWN' });
+      return;
+    }
     res.json({ ok: true, pid: process.pid });
   });
 
-  app.get('/chaos', (_req, res) => {
-    res.json({ faultModes: faultModes() });
-  });
-
-  app.post('/chaos', (req, res) => {
-    const { service, mode } = (req.body ?? {}) as { service?: unknown; mode?: unknown };
-    if (!SERVICES.includes(service as Service) || !FAULT_MODES.includes(mode as FaultMode)) {
-      res.status(400).json({ error: 'INVALID_FAULT_MODE', details: { services: SERVICES, modes: FAULT_MODES } });
+  app.get('/screen.png', (_req: Request, res: Response) => {
+    const now = nowFn();
+    if (isNetworkDown(now)) {
+      res.status(503).json({ ok: false, error: 'NETWORK_DOWN' });
       return;
     }
-    db.prepare(`INSERT INTO fault_modes (service, mode) VALUES (?, ?) ON CONFLICT(service) DO UPDATE SET mode = excluded.mode`).run(
-      service,
-      mode,
-    );
-    res.json({ faultModes: faultModes() });
+    const state = getGameState(db);
+    if (state.frozenUntil > now) {
+      if (frozenPng === null) {
+        frozenPng = cachedPng ?? renderFrame(state, getVillage(db));
+      }
+      res.setHeader('Content-Type', 'image/png');
+      res.send(frozenPng);
+      return;
+    }
+    frozenPng = null;
+    if (cachedPng === null || cachedVersion !== state.version) {
+      cachedPng = renderFrame(state, getVillage(db));
+      cachedVersion = state.version;
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.send(cachedPng);
   });
 
-  app.get('/evidence', (req, res) => {
-    const orderId = typeof req.query.orderId === 'string' && req.query.orderId.length > 0 ? req.query.orderId : null;
-    const where = orderId === null ? '' : 'WHERE order_id = ?';
-    const args = orderId === null ? [] : [orderId];
-    const count = (table: 'tickets' | 'emails' | 'sheet_rows') =>
-      db.prepare(`SELECT COUNT(*) FROM ${table} ${where}`).pluck().get(...args) as number;
-    const outcomeCount = (outcomes: Outcome[]) =>
-      db
-        .prepare(`SELECT COUNT(*) FROM requests ${where}${where ? ' AND' : ' WHERE'} outcome IN (${outcomes.map(() => '?').join(',')})`)
-        .pluck()
-        .get(...args, ...outcomes) as number;
+  app.post('/input/tap', (req: Request, res: Response) => {
+    const parsed = TapBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'INVALID_BODY', message: 'Invalid tap coordinates', details: parsed.error.issues } });
+      return;
+    }
 
-    const replayed = outcomeCount(['REPLAYED']);
-    const ticketIds = db.prepare(`SELECT id FROM tickets ${where} ORDER BY created_at`).pluck().all(...args) as string[];
-    const recent = (
-      db
-        .prepare(
-          `SELECT seq, service, order_id, idempotency_key, outcome, created_at FROM requests ${where} ORDER BY seq DESC LIMIT 10`,
-        )
-        .all(...args) as { seq: number; service: Service; order_id: string | null; idempotency_key: string | null; outcome: Outcome; created_at: number }[]
-    ).map((r) => ({
-      seq: r.seq,
-      service: r.service,
-      orderId: r.order_id,
-      idempotencyKey: r.idempotency_key,
-      outcome: r.outcome,
-      createdAt: r.created_at,
-    }));
+    const now = nowFn();
+    if (isNetworkDown(now)) {
+      recordTapRejectedWhileDown(db);
+      res.status(503).json({ ok: false, error: 'NETWORK_DOWN' });
+      return;
+    }
 
-    res.json({
-      tickets: count('tickets'),
-      emails: count('emails'),
-      sheetRows: count('sheet_rows'),
-      requests: {
-        created: outcomeCount(['CREATED']),
-        replayed,
-        rejected: outcomeCount(['REJECTED_503', 'REJECTED_400', 'CONFLICT_409']),
-      },
-      duplicatesBlocked: replayed,
-      ticketIds,
-      recent,
+    const { x, y } = parsed.data;
+    const key = readIdempotencyKey(req);
+
+    if (isFrozen(now)) {
+      const resp: TapResponse = { accepted: false, applied: false, replayed: false, action: null, target: null };
+      logTap(db, { at: now, x, y, target: null, accepted: false, applied: false, replayed: false, key: key ?? null });
+      res.json(resp);
+      return;
+    }
+
+    if (key) {
+      const replayed = tryReplayIntent(db, key);
+      if (replayed) {
+        logTap(db, {
+          at: now,
+          x,
+          y,
+          target: replayed.target,
+          accepted: true,
+          applied: false,
+          replayed: true,
+          key,
+        });
+        res.json(replayed);
+        return;
+      }
+    }
+
+    const state = getGameState(db);
+    const target = hitTestSingleTap(state.screen, state.overlay, x, y);
+    if (!target) {
+      const resp: TapResponse = { accepted: false, applied: false, replayed: false, action: null, target: null };
+      logTap(db, { at: now, x, y, target: null, accepted: false, applied: false, replayed: false, key: key ?? null });
+      res.json(resp);
+      return;
+    }
+
+    const resp = applyAction(db, target, { now, pace, intentKey: key });
+    logTap(db, {
+      at: now,
+      x,
+      y,
+      target: resp.target,
+      accepted: resp.accepted,
+      applied: resp.applied,
+      replayed: resp.replayed,
+      key: key ?? null,
     });
+    res.json(resp);
   });
 
-  app.post('/reset', (_req, res) => {
-    db.transaction(() => {
-      db.exec(`DELETE FROM tickets; DELETE FROM emails; DELETE FROM sheet_rows; DELETE FROM requests; DELETE FROM sqlite_sequence WHERE name = 'requests';`);
-      db.exec(`UPDATE fault_modes SET mode = 'HEALTHY'`);
-    }).immediate();
+  app.post('/input/taps', (req: Request, res: Response) => {
+    const key = readIdempotencyKey(req);
+    if (!key) {
+      res.status(400).json({ error: { code: 'MISSING_IDEMPOTENCY_KEY', message: 'Idempotency-Key header is required' } });
+      return;
+    }
+
+    const parsed = TapsBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'INVALID_BODY', message: 'Invalid deploy points', details: parsed.error.issues } });
+      return;
+    }
+
+    const now = nowFn();
+    if (isNetworkDown(now)) {
+      recordTapRejectedWhileDown(db);
+      res.status(503).json({ ok: false, error: 'NETWORK_DOWN' });
+      return;
+    }
+
+    const points = parsed.data.points;
+    const first = points[0]!;
+
+    if (isFrozen(now)) {
+      const resp: TapResponse = { accepted: false, applied: false, replayed: false, action: null, target: null };
+      logTap(db, { at: now, x: first.x, y: first.y, target: null, accepted: false, applied: false, replayed: false, key });
+      res.json(resp);
+      return;
+    }
+
+    const replayed = tryReplayIntent(db, key);
+    if (replayed) {
+      logTap(db, {
+        at: now,
+        x: first.x,
+        y: first.y,
+        target: replayed.target,
+        accepted: true,
+        applied: false,
+        replayed: true,
+        key,
+      });
+      res.json(replayed);
+      return;
+    }
+
+    const state = getGameState(db);
+    const allInField = points.every((pt) => isPointInField(pt.x, pt.y));
+    if (state.overlay !== null || state.screen !== 'MATCH_FOUND' || !allInField) {
+      const resp: TapResponse = { accepted: false, applied: false, replayed: false, action: null, target: null };
+      logTap(db, { at: now, x: first.x, y: first.y, target: null, accepted: false, applied: false, replayed: false, key });
+      res.json(resp);
+      return;
+    }
+
+    const resp = applyAction(db, 'FIELD', { now, pace, intentKey: key, points });
+    logTap(db, {
+      at: now,
+      x: first.x,
+      y: first.y,
+      target: resp.target,
+      accepted: resp.accepted,
+      applied: resp.applied,
+      replayed: resp.replayed,
+      key,
+    });
+    res.json(resp);
+  });
+
+  app.get('/ledger/:key', (req: Request, res: Response) => {
+    if (isNetworkDown(nowFn())) {
+      res.status(503).json({ ok: false, error: 'NETWORK_DOWN' });
+      return;
+    }
+    const key = String(req.params.key ?? '');
+    res.json(lookupLedger(db, key));
+  });
+
+  // Works even during NETWORK_DOWN (ADB is local; PRD §6.8)
+  app.post('/device/restart-app', (_req: Request, res: Response) => {
+    const now = nowFn();
+    withImmediateTx(db, () => {
+      db.prepare(
+        `UPDATE game
+         SET frozen_until = 0, overlay = NULL, reload_done_at = ?, version = version + 1
+         WHERE id = 1`,
+      ).run(now + pace.reloadMs);
+    });
+    frozenPng = null;
     res.json({ ok: true });
   });
+
+  // -------------------------------------------------------------------------
+  // Admin endpoints (PRD §6.8; never blocked by NETWORK_DOWN)
+  // -------------------------------------------------------------------------
+
+  app.get('/admin/evidence', (_req: Request, res: Response) => {
+    res.json(getEvidence(db));
+  });
+
+  app.get('/admin/chaos', (_req: Request, res: Response) => {
+    res.json(getChaosState(db));
+  });
+
+  app.post('/admin/chaos', (req: Request, res: Response) => {
+    const parsed = ChaosBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'INVALID_CHAOS', message: 'Invalid chaos fault payload', details: parsed.error.issues } });
+      return;
+    }
+    const now = nowFn();
+    if (parsed.data.fault === 'EMULATOR_FREEZE') {
+      const state = getGameState(db);
+      if (cachedPng === null || cachedVersion !== state.version) {
+        cachedPng = renderFrame(state, getVillage(db));
+        cachedVersion = state.version;
+      }
+      frozenPng = cachedPng;
+    } else if (parsed.data.fault === 'CLEAR_ALL') {
+      frozenPng = null;
+    }
+    res.json(applyChaosFault(db, parsed.data, now));
+  });
+
+  app.post('/admin/reset', (req: Request, res: Response) => {
+    const parsed = ResetBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'INVALID_RESET', message: 'Invalid reset payload', details: parsed.error.issues } });
+      return;
+    }
+    resetMockDb(db, parsed.data?.seed ?? DEFAULT_SEED);
+    cachedVersion = -1;
+    cachedPng = null;
+    frozenPng = null;
+    res.json({ ok: true });
+  });
+
+  // 100 ms timer tick (PRD §6.7)
+  const interval = setInterval(() => {
+    try {
+      tick(db, nowFn(), pace);
+    } catch {
+      // ignore if DB is closing
+    }
+  }, 100);
+  interval.unref();
+
+  let server: Server | null = null;
 
   return {
     app,
     db,
-    listen(port = Number(process.env.MOCK_PORT ?? 4010)) {
-      return new Promise((resolveListen, reject) => {
-        const s = app.listen(port, (err?: Error) => {
-          if (err) return reject(err);
-          server = s;
-          const addr = s.address();
-          resolveListen({ server: s, port: typeof addr === 'object' && addr ? addr.port : port });
+    start(port = Number(process.env.MOCK_PORT ?? 4010), host = process.env.BIND_HOST ?? '127.0.0.1') {
+      return new Promise((resolveStart, rejectStart) => {
+        server = app.listen(port, host, () => {
+          const addr = server?.address();
+          const boundPort = typeof addr === 'object' && addr ? addr.port : port;
+          resolveStart({ port: boundPort, host });
         });
-        s.on('error', reject);
+        server.on('error', rejectStart);
       });
     },
-    close() {
-      return new Promise((resolveClose) => {
-        const done = () => {
-          if (db.open) db.close();
-          resolveClose();
-        };
-        if (!server) return done();
-        server.closeAllConnections();
-        server.close(() => done());
-      });
+    async close() {
+      clearInterval(interval);
+      if (server) {
+        await new Promise<void>((resolveClose) => server?.close(() => resolveClose()));
+        server = null;
+      }
+      if (db.open) db.close();
     },
   };
 }
 
-// ---------------------------------------------------------------------------
-// Entry point: `tsx mock/src/server.ts`
-// ---------------------------------------------------------------------------
-
-const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const mock = createMockServer();
-  mock
-    .listen()
-    .then(({ port }) => {
-      console.log(JSON.stringify({ svc: 'mock', pid: process.pid, port, db: mock.db.name, msg: 'mock external services listening' }));
-    })
-    .catch((err: Error) => {
-      console.error(`mock: failed to start: ${err.message}`);
-      process.exit(1);
-    });
+// Run directly when invoked as `tsx mock/src/server.ts`
+const isDirectRun = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirectRun) {
+  const port = Number(process.env.MOCK_PORT ?? 4010);
+  const host = process.env.BIND_HOST ?? '127.0.0.1';
+  const handle = createMockServer();
+  handle.start(port, host).then(({ port: p, host: h }) => {
+    console.log(`[mock] game testbed listening on http://${h}:${p} (pid ${process.pid})`);
+  });
+  const shutdown = () => {
+    void handle.close().finally(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }

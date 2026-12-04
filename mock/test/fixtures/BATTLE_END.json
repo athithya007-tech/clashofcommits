@@ -1,0 +1,13 @@
+{
+  "screen": "BATTLE_END",
+  "values": {
+    "end.stars": 2,
+    "end.gold": 411840,
+    "end.elixir": 380160,
+    "end.dark": 2692,
+    "end.trophies": 16
+  },
+  "collectorsFull": null,
+  "spellsReady": null,
+  "trophySign": "+"
+}
