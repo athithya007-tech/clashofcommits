@@ -21,6 +21,7 @@ function isNetworkFailure(e: unknown): boolean {
 }
 
 const ACTIONS = new Set(['BATTLE_START', 'TRAIN', 'WALL_UPGRADE', 'NAVIGATE']);
+const MAX_FRAME_BYTES = 10 * 1024 * 1024;
 
 function parseTapResponse(body: unknown, path: string): TapResponse {
   const b = body as Record<string, unknown> | null;
@@ -74,7 +75,13 @@ export class MockGameAdapter implements GameAdapter {
 
   async capture(): Promise<Buffer> {
     const res = await this.request('GET', '/screen.png');
+    const contentLen = Number(res.headers.get('content-length') ?? 0);
+    if (Number.isFinite(contentLen) && contentLen > MAX_FRAME_BYTES) {
+      await res.body?.cancel();
+      throw new PermanentError(`/screen.png: frame exceeds ${MAX_FRAME_BYTES} byte limit`);
+    }
     const buf = Buffer.from(await this.read(res, '/screen.png', (r) => r.arrayBuffer()));
+    if (buf.length > MAX_FRAME_BYTES) throw new PermanentError(`/screen.png: frame exceeds ${MAX_FRAME_BYTES} byte limit`);
     if (buf.length < 8 || buf.subarray(1, 4).toString('latin1') !== 'PNG') throw new PermanentError('/screen.png: not a PNG');
     return buf;
   }

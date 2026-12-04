@@ -299,9 +299,12 @@ export function AlertsPage({ onToast }: AlertsPageProps) {
         <form className="webhook-form" onSubmit={(e) => void handleSaveWebhook(e)}>
           <input
             type="url"
+            name="webhookUrl"
+            autoComplete="off"
+            spellCheck={false}
             className="mono webhook-input"
             aria-label="Discord webhook URL"
-            placeholder="https://discord.com/api/webhooks/..."
+            placeholder="https://discord.com/api/webhooks/…"
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
           />
@@ -382,7 +385,10 @@ export function AlertsPage({ onToast }: AlertsPageProps) {
                 <div className="discord-embed">
                   <div className="discord-embed-stripe" style={{ backgroundColor: embed.colorHex }} aria-hidden />
                   <div className="discord-embed-body">
-                    <div className="discord-embed-kind mono" style={{ color: embed.colorHex }}>
+                    <div
+                      className="discord-embed-kind mono"
+                      style={{ color: embed.colorHex.toLowerCase() === '#5865f2' ? '#8ea1e1' : embed.colorHex }}
+                    >
                       {delivery.kind}
                     </div>
                     <h3 className="discord-embed-title">{embed.title}</h3>

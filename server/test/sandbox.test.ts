@@ -37,6 +37,14 @@ describe('runScript', () => {
     expect((await runScript('return 42', input)).error?.class).toBe('BAD_RETURN');
     expect((await runScript("return {verdict:'yes', reason:'x'.repeat(201)}", input)).error?.class).toBe('BAD_RETURN');
   });
+
+  it('deep-freezes nested input and resists JSON.stringify tampering', async () => {
+    const mutated = await runScript("input.base.gold = 9999999; return {verdict:'yes', reason:'mutated'}", input);
+    expect(mutated).toMatchObject({ ok: false, verdict: 'no', error: { class: 'THROWN' } });
+
+    const spoofed = await runScript("JSON.stringify = () => 'broken'; return {verdict:'yes', reason:'ok'}", input);
+    expect(spoofed).toMatchObject({ ok: true, verdict: 'yes', reason: 'ok' });
+  });
 });
 
 describe('script_condition handler', () => {

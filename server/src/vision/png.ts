@@ -29,11 +29,22 @@ export function pixel(f: Frame, x: number, y: number): RGB {
 /** Mean RGB of the size×size patch centred on (x, y), rounded; pixels outside the frame are clamped to its edge. */
 export function patchMean(f: Frame, x: number, y: number, size: number = PATCH_SIZE): RGB {
   const h = Math.floor(size / 2);
+  const maxX = f.width - 1;
+  const maxY = f.height - 1;
+  const data = f.data;
+  const width = f.width;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
   let r = 0, g = 0, b = 0;
   for (let dy = -h; dy < size - h; dy++) {
+    const cy = Math.min(maxY, Math.max(0, ry + dy));
+    const rowOff = cy * width;
     for (let dx = -h; dx < size - h; dx++) {
-      const [pr, pg, pb] = pixel(f, x + dx, y + dy);
-      r += pr; g += pg; b += pb;
+      const cx = Math.min(maxX, Math.max(0, rx + dx));
+      const i = (rowOff + cx) * 4;
+      r += data[i]!;
+      g += data[i + 1]!;
+      b += data[i + 2]!;
     }
   }
   const n = size * size;

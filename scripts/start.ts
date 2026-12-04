@@ -12,7 +12,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,19 +74,33 @@ const server = createServer((req, res) => {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'API_UNAVAILABLE' }));
     });
+    req.on('close', () => {
+      if (!res.writableEnded) upstream.destroy();
+    });
     req.pipe(upstream);
     return;
   }
 
   // static file, else SPA fallback to index.html (client routes: /build, /runs, /runs/:id)
-  const path = decodeURIComponent(url.split('?')[0] ?? '/');
+  let path: string;
+  try {
+    path = decodeURIComponent(url.split('?')[0] ?? '/');
+  } catch {
+    res.writeHead(400, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff' });
+    res.end(JSON.stringify({ error: 'INVALID_PATH' }));
+    return;
+  }
   const file = normalize(join(DIST, path));
-  const isFile = file.startsWith(DIST) && existsSync(file) && statSync(file).isFile();
+  const inDist = file === DIST || file.startsWith(DIST + sep);
+  const isFile = inDist && existsSync(file) && statSync(file).isFile();
   const target = isFile ? file : join(DIST, 'index.html');
   const hashed = isFile && path.startsWith('/assets/');
   res.writeHead(200, {
     'content-type': TYPES[extname(target)] ?? 'application/octet-stream',
     'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
   });
   createReadStream(target).pipe(res);
 });

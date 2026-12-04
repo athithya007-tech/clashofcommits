@@ -242,4 +242,23 @@ describe('B-03: Game HTTP API, ledger, chaos, and restart persistence (PRD §6.8
     const evAfter = await req(baseUrl, 'GET', '/admin/evidence');
     expect((evAfter.data as { totals: { wallUpgrades: number } }).totals.wallUpgrades).toBe(0);
   });
+
+  it('SEC: returns JSON 400 with no stack trace on malformed JSON, hides x-powered-by, and rejects oversized ledger keys', async () => {
+    const { baseUrl } = await startTestServer();
+    const badJson = await fetch(`${baseUrl}/input/tap`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{not-valid-json',
+    });
+    expect(badJson.status).toBe(400);
+    expect(badJson.headers.get('x-powered-by')).toBeNull();
+    const text = await badJson.text();
+    expect(text).not.toContain('SyntaxError');
+    expect(text).not.toContain('node_modules');
+    expect(JSON.parse(text)).toMatchObject({ error: { code: 'INVALID_JSON' } });
+
+    const longKey = await fetch(`${baseUrl}/ledger/${'a'.repeat(300)}`);
+    expect(longKey.status).toBe(400);
+    expect(await longKey.json()).toMatchObject({ error: { code: 'INVALID_KEY' } });
+  });
 });

@@ -146,7 +146,10 @@ export function createSupervisor(opts: SupervisorOptions): Supervisor {
     },
     shutdown() {
       closed = true;
-      if (respawnTimer) clearTimeout(respawnTimer);
+      if (respawnTimer) {
+        clearTimeout(respawnTimer);
+        respawnTimer = null;
+      }
       killChild();
     },
   };

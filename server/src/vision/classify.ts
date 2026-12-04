@@ -22,11 +22,19 @@ export interface Classification {
   confidence: number;
 }
 
+const PALETTE_RGB = new Map<PaletteName, readonly [number, number, number]>(
+  (Object.keys(PALETTE) as PaletteName[]).map((name) => [name, hexToRgb(PALETTE[name])]),
+);
+
 /** The 5×5 patch mean at `p` is within ±24 of `color` on every channel. */
 export function colorAt(f: Frame, p: Pt, color: PaletteName): boolean {
   const got = patchMean(f, p.x, p.y);
-  const want = hexToRgb(PALETTE[color]);
-  return got.every((v, i) => Math.abs(v - want[i]!) <= ANCHOR_TOLERANCE);
+  const want = PALETTE_RGB.get(color)!;
+  return (
+    Math.abs(got[0] - want[0]) <= ANCHOR_TOLERANCE &&
+    Math.abs(got[1] - want[1]) <= ANCHOR_TOLERANCE &&
+    Math.abs(got[2] - want[2]) <= ANCHOR_TOLERANCE
+  );
 }
 
 export function anchorPasses(f: Frame, a: Anchor): boolean {

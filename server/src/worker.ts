@@ -6,7 +6,7 @@
  * - Loop: claimRun → processClaimedRun (§7.2) with a lease heartbeat every HEARTBEAT_MS; a newer epoch fences the run.
  * - Composition (A-07..A-10): node handlers → ActionExecutor → screen FSM → circuit breaker → MockGameAdapter → vision.
  */
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PACE } from '../../shared/game-contract';
@@ -62,10 +62,13 @@ export function killSelf(): never {
   process.exit(137);
 }
 
+const SHA_RE = /^[a-f0-9]{64}$/;
+
 /** Content-addressed frame store: data/frames/<sha>.png, written once (tmp + rename). */
 export function frameStore(dir: string): (png: Buffer, sha: string) => void {
   mkdirSync(dir, { recursive: true });
   return (png, sha) => {
+    if (!SHA_RE.test(sha)) return;
     const file = resolve(dir, `${sha}.png`);
     if (existsSync(file)) return;
     const tmp = `${file}.${process.pid}.tmp`;
@@ -73,6 +76,7 @@ export function frameStore(dir: string): (png: Buffer, sha: string) => void {
       writeFileSync(tmp, png);
       renameSync(tmp, file);
     } catch {
+      try { rmSync(tmp, { force: true }); } catch { /* best-effort cleanup */ }
       /* frames are evidence, not state: a failed write never fails a step */
     }
   };

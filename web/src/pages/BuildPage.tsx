@@ -76,6 +76,20 @@ import { hrefFor, navigate } from '../router';
 const nodeTypes = { raid: RaidNode };
 const edgeTypes = { loopBack: LoopBackEdge };
 const defaultEdgeOptions = { type: 'smoothstep' as const };
+const BUILD_FIT_VIEW_OPTIONS = { padding: 0.16 } as const;
+const PRO_OPTIONS = { hideAttribution: true } as const;
+
+function minimapNodeColor(n: RaidFlowNode): string {
+  if (n.data.errors.length > 0) return '#ef4444';
+  const accent = NODE_SPECS[n.data.config.kind]?.accent;
+  if (accent === 'gold') return '#eab308';
+  if (accent === 'crimson') return '#ef4444';
+  if (accent === 'elixir') return '#d946ef';
+  if (accent === 'emerald') return '#22c55e';
+  if (accent === 'dark-elixir') return '#8b5cf6';
+  if (accent === 'amber') return '#f59e0b';
+  return '#3b82f6';
+}
 
 const FALLBACK_TEMPLATE = deadBaseTemplateJson as unknown as WorkflowTemplate;
 const MAX_HISTORY = 50;
@@ -246,7 +260,7 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
     return () => ac.abort();
   }, [workflowId, fitView]);
 
-  // Close template menu on outside click
+  // Close template menu on outside click or Escape
   useEffect(() => {
     if (!templateMenuOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -254,8 +268,15 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
         setTemplateMenuOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTemplateMenuOpen(false);
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [templateMenuOpen]);
 
   // Debounced (200 ms) live validation via shared/graph.ts
@@ -757,6 +778,8 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
         <div className="build-toolbar-left">
           <input
             type="text"
+            name="workflowName"
+            autoComplete="off"
             className="workflow-name-input"
             aria-label="Workflow name"
             maxLength={80}
@@ -766,7 +789,7 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
               setDirty(true);
             }}
           />
-          <span className={`save-state${dirty ? ' is-dirty' : ''}`}>
+          <span className={`save-state${dirty ? ' is-dirty' : ''}`} aria-live="polite">
             {loading ? 'Loading…' : dirty ? 'Unsaved changes' : serverSynced ? 'Saved' : 'Local draft'}
           </span>
         </div>
@@ -807,6 +830,7 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
               type="button"
               className="btn btn-sm"
               onClick={() => setTemplateMenuOpen((v) => !v)}
+              aria-haspopup="menu"
               aria-expanded={templateMenuOpen}
             >
               <FilePlus2 size={14} aria-hidden />
@@ -856,8 +880,8 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
               minZoom={0.25}
               maxZoom={1.75}
               fitView
-              fitViewOptions={{ padding: 0.16 }}
-              proOptions={{ hideAttribution: true }}
+              fitViewOptions={BUILD_FIT_VIEW_OPTIONS}
+              proOptions={PRO_OPTIONS}
             >
               <Background variant={BackgroundVariant.Dots} gap={24} size={1.25} color="#2f3646" />
               <Controls showInteractive={false} />
@@ -866,18 +890,7 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
                 zoomable
                 bgColor="#11141a"
                 maskColor="rgba(15, 17, 21, 0.72)"
-                nodeColor={(n) => {
-                  const node = n as RaidFlowNode;
-                  if (node.data.errors.length > 0) return '#ef4444';
-                  const accent = NODE_SPECS[node.data.config.kind]?.accent;
-                  if (accent === 'gold') return '#eab308';
-                  if (accent === 'crimson') return '#ef4444';
-                  if (accent === 'elixir') return '#d946ef';
-                  if (accent === 'emerald') return '#22c55e';
-                  if (accent === 'dark-elixir') return '#8b5cf6';
-                  if (accent === 'amber') return '#f59e0b';
-                  return '#3b82f6';
-                }}
+                nodeColor={minimapNodeColor}
               />
             </ReactFlow>
 
@@ -1053,12 +1066,12 @@ function ScheduleModal({
         className="modal-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Workflow schedules"
+        aria-labelledby="schedule-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
           <div>
-            <h2>Cron Schedules</h2>
+            <h2 id="schedule-modal-title">Cron Schedules</h2>
             <p className="muted">Runs against the latest locked version of {workflowId}.</p>
           </div>
           <button type="button" className="btn btn-sm btn-quiet" onClick={onClose} aria-label="Close">
@@ -1067,21 +1080,29 @@ function ScheduleModal({
         </div>
 
         <div className="modal-body">
-          <div className="cron-form">
+          <form
+            className="cron-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!submitting && cronExpr.trim().length > 0) void handleCreate();
+            }}
+          >
             <label className="field">
               <span>Cron expression (5-field)</span>
               <div className="cron-input-row">
                 <input
                   type="text"
+                  name="cronExpr"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="mono"
                   value={cronExpr}
                   onChange={(e) => setCronExpr(e.target.value)}
                   placeholder="0 */4 * * *"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   className="btn btn-primary btn-sm"
-                  onClick={() => void handleCreate()}
                   disabled={submitting || cronExpr.trim().length === 0}
                 >
                   {submitting ? 'Adding…' : 'Create'}
@@ -1101,7 +1122,7 @@ function ScheduleModal({
                 </button>
               ))}
             </div>
-          </div>
+          </form>
 
           {error && (
             <div className="inspector-errors" role="alert">

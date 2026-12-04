@@ -24,16 +24,19 @@ const ScriptReturn = z.object({ verdict: z.enum(['yes', 'no']), reason: z.string
 /** The guest program. `input` is embedded as a JSON string literal; no host value crosses the boundary. */
 export function guestProgram(code: string, input: ScriptInput): string {
   return `"use strict";
-const input = Object.freeze(JSON.parse(${JSON.stringify(JSON.stringify(input))}));
+const __freeze = (v) => { if (v && typeof v === 'object') { Object.freeze(v); for (const k of Object.keys(v)) __freeze(v[k]); } return v; };
+const __stringify = JSON.stringify;
+const __String = String;
+const input = __freeze(JSON.parse(${JSON.stringify(JSON.stringify(input))}));
 const __logs = [];
-const console = { log: (...a) => { if (__logs.length < 20) __logs.push(a.map(String).join(' ').slice(0, 200)); } };
+const console = Object.freeze({ log: (...a) => { if (__logs.length < 20) __logs.push(a.map(__String).join(' ').slice(0, 200)); } });
 Date.now = () => input.now;
 Math.random = (() => { let s = input.seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 const __user = (function (input, console) {
 ${code}
 });
 const __r = __user(input, console);
-JSON.stringify({ result: __r, logs: __logs });`;
+__stringify({ result: __r, logs: __logs });`;
 }
 
 /** Map a QuickJS error dump to a §7.8 error class. */
@@ -96,12 +99,8 @@ export async function runScript(code: string, input: ScriptInput, timeoutMs = SA
     const c = /out of memory/i.test(message) ? 'OOM' : 'SANDBOX_CRASH';
     return fail(c, message, [], startedAt);
   } finally {
-    try {
-      ctx?.dispose();
-      rt?.dispose();
-    } catch {
-      /* the module is discarded anyway */
-    }
+    try { ctx?.dispose(); } catch { /* the module is discarded anyway */ }
+    try { rt?.dispose(); } catch { /* the module is discarded anyway */ }
   }
 }
 

@@ -89,22 +89,24 @@ export function LabPage({ onToast, system, activeRun }: LabPageProps) {
   useEffect(() => {
     const targetId = judgeRunId ?? activeRun?.id ?? null;
     if (!targetId) return;
-    let cancelled = false;
+    const ac = new AbortController();
 
     const poll = async () => {
       const [runRes, invRes] = await Promise.allSettled([
-        api.getRun(targetId),
-        api.getRunInvariants(targetId),
+        api.getRun(targetId, ac.signal),
+        api.getRunInvariants(targetId, ac.signal),
       ]);
-      if (cancelled) return;
+      if (ac.signal.aborted) return;
       if (runRes.status === 'fulfilled') setJudgeDetail(runRes.value);
       if (invRes.status === 'fulfilled') setJudgeInvariants(invRes.value);
     };
 
     void poll();
-    const timer = window.setInterval(() => void poll(), 2000);
+    const timer = window.setInterval(() => {
+      if (!ac.signal.aborted) void poll();
+    }, 2000);
     return () => {
-      cancelled = true;
+      ac.abort();
       window.clearInterval(timer);
     };
   }, [judgeRunId, activeRun?.id]);

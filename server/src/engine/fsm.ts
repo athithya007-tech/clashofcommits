@@ -38,7 +38,6 @@ export interface FsmConfig {
 }
 
 const BASE: ScreenId[] = ['HOME', 'ARMY', 'SEARCHING', 'MATCH_FOUND', 'IN_BATTLE', 'BATTLE_END'];
-const TRANSIENT: ScreenId[] = ['SEARCHING', 'IN_BATTLE'];
 const POLL_MS = 300;
 const UNKNOWN_RECAPTURES = 3;
 const FREEZE_MS = 1500;

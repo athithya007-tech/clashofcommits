@@ -145,6 +145,8 @@ export function Inspector({
           <span>Label</span>
           <input
             type="text"
+            name="nodeLabel"
+            autoComplete="off"
             value={label}
             maxLength={60}
             onChange={(e) => onUpdateNode(selectedNode.id, { label: e.target.value })}
@@ -316,6 +318,8 @@ export function Inspector({
               <span>Alert title</span>
               <input
                 type="text"
+                name="notifyTitle"
+                autoComplete="off"
                 maxLength={120}
                 value={config.title}
                 onChange={(e) => patchConfig({ ...config, title: e.target.value })}
@@ -388,6 +392,7 @@ function ConditionEditor({
           <button
             type="button"
             className={config.mode === 'all' ? 'is-active' : ''}
+            aria-pressed={config.mode === 'all'}
             onClick={() => onChange({ ...config, mode: 'all' })}
           >
             All (AND)
@@ -395,6 +400,7 @@ function ConditionEditor({
           <button
             type="button"
             className={config.mode === 'any' ? 'is-active' : ''}
+            aria-pressed={config.mode === 'any'}
             onClick={() => onChange({ ...config, mode: 'any' })}
           >
             Any (OR)
@@ -614,6 +620,8 @@ function DeployPatternEditor({
         <span>Pattern name</span>
         <input
           type="text"
+          name="patternName"
+          autoComplete="off"
           maxLength={40}
           value={config.patternName}
           onChange={(e) => onChange({ ...config, patternName: e.target.value })}
@@ -643,7 +651,7 @@ function DeployPatternEditor({
         </div>
       </div>
 
-      <div className="deploy-grid" role="grid" aria-label="12 by 12 troop deploy pattern grid">
+      <div className="deploy-grid" role="group" aria-label="12 by 12 troop deploy pattern grid">
         {Array.from({ length: PATTERN_GRID * PATTERN_GRID }, (_, idx) => {
           const row = Math.floor(idx / PATTERN_GRID);
           const col = idx % PATTERN_GRID;

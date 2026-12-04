@@ -4,7 +4,7 @@
  *                          GET /ledger/:key, POST /device/restart-app.
  * Admin endpoints:         GET /admin/evidence, GET/POST /admin/chaos, POST /admin/reset.
  */
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -85,11 +85,14 @@ export interface MockServerHandle {
   close: () => Promise<void>;
 }
 
+const MAX_IDEMPOTENCY_KEY_LEN = 256;
+
 function readIdempotencyKey(req: Request): string | undefined {
   const raw = req.header('Idempotency-Key');
   if (!raw) return undefined;
   const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  if (trimmed.length === 0 || trimmed.length > MAX_IDEMPOTENCY_KEY_LEN) return undefined;
+  return trimmed;
 }
 
 export function createMockServer(opts: MockServerOptions = {}): MockServerHandle {
@@ -107,6 +110,7 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
   let frozenPng: Buffer | null = null;
 
   const app = express();
+  app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -300,6 +304,10 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
       return;
     }
     const key = String(req.params.key ?? '');
+    if (key.length === 0 || key.length > MAX_IDEMPOTENCY_KEY_LEN) {
+      res.status(400).json({ error: { code: 'INVALID_KEY', message: 'Ledger key length must be 1..256 chars' } });
+      return;
+    }
     res.json(lookupLedger(db, key));
   });
 
@@ -362,6 +370,20 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
     res.json({ ok: true });
   });
 
+  // JSON-only error handler: never leak HTML stack traces on malformed JSON or oversized bodies
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const e = err as { type?: string; status?: number };
+    if (e?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON' } });
+      return;
+    }
+    if (e?.type === 'entity.too.large') {
+      res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds 256kb limit' } });
+      return;
+    }
+    res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal mock server error' } });
+  });
+
   // 100 ms timer tick (PRD §6.7)
   const interval = setInterval(() => {
     try {
@@ -404,9 +426,15 @@ if (isDirectRun) {
   const port = Number(process.env.MOCK_PORT ?? 4010);
   const host = process.env.BIND_HOST ?? '127.0.0.1';
   const handle = createMockServer();
-  handle.start(port, host).then(({ port: p, host: h }) => {
-    console.log(`[mock] game testbed listening on http://${h}:${p} (pid ${process.pid})`);
-  });
+  handle.start(port, host).then(
+    ({ port: p, host: h }) => {
+      console.log(`[mock] game testbed listening on http://${h}:${p} (pid ${process.pid})`);
+    },
+    (err: unknown) => {
+      console.error(`[mock] failed to start: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    },
+  );
   const shutdown = () => {
     void handle.close().finally(() => process.exit(0));
   };

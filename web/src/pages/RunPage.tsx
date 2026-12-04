@@ -65,6 +65,9 @@ import { subscribeStream } from '../sse';
 // Module-scope React Flow registries
 const nodeTypes = { raid: RaidNode };
 const edgeTypes = { loopBack: LoopBackEdge };
+const RUN_FIT_VIEW_OPTIONS = { padding: 0.14 } as const;
+const RUN_PRO_OPTIONS = { hideAttribution: true } as const;
+const LEFT_TABS: readonly LeftTab[] = ['graph', 'raids', 'reports'];
 
 export interface RunPageProps {
   runId: string;
@@ -411,6 +414,19 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
     [capturedFrames, selectedFrameKey],
   );
 
+  const capturedFramesRef = useRef(capturedFrames);
+  capturedFramesRef.current = capturedFrames;
+
+  const handleFlowNodeClick = useCallback((_ev: unknown, node: RaidFlowNode) => {
+    const list = capturedFramesRef.current;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i]!.step.nodeId === node.id) {
+        setSelectedFrameKey(list[i]!.key);
+        return;
+      }
+    }
+  }, []);
+
   // Latest observation for Live Spectator X-Ray overlay
   const latestObservation = useMemo<Observation | null>(() => {
     if (!detail) return null;
@@ -738,11 +754,24 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
         {/* Left Column */}
         <div className="stage-card stage-graph-card">
           <div className="stage-card-head">
-            <div className="segmented" role="tablist" aria-label="Board view">
+            <div
+              className="segmented"
+              role="tablist"
+              aria-label="Board view"
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                e.preventDefault();
+                const idx = LEFT_TABS.indexOf(leftTab);
+                const next = LEFT_TABS[(idx + (e.key === 'ArrowRight' ? 1 : LEFT_TABS.length - 1)) % LEFT_TABS.length]!;
+                setLeftTab(next);
+              }}
+            >
               <button
                 type="button"
+                id="run-tab-graph"
                 role="tab"
                 aria-selected={leftTab === 'graph'}
+                aria-controls="run-panel-graph"
                 className={leftTab === 'graph' ? 'is-active' : ''}
                 onClick={() => setLeftTab('graph')}
               >
@@ -750,8 +779,10 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               </button>
               <button
                 type="button"
+                id="run-tab-raids"
                 role="tab"
                 aria-selected={leftTab === 'raids'}
+                aria-controls="run-panel-raids"
                 className={leftTab === 'raids' ? 'is-active' : ''}
                 onClick={() => setLeftTab('raids')}
               >
@@ -759,8 +790,10 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               </button>
               <button
                 type="button"
+                id="run-tab-reports"
                 role="tab"
                 aria-selected={leftTab === 'reports'}
+                aria-controls="run-panel-reports"
                 className={leftTab === 'reports' ? 'is-active' : ''}
                 onClick={() => setLeftTab('reports')}
               >
@@ -773,7 +806,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
           </div>
 
           {leftTab === 'graph' && (
-            <div className="run-flow-wrap">
+            <div className="run-flow-wrap" id="run-panel-graph" role="tabpanel" aria-labelledby="run-tab-graph">
               <ReactFlow
                 nodes={flowData.nodes}
                 edges={flowData.edges}
@@ -782,15 +815,12 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
                 nodesDraggable={false}
                 nodesConnectable={false}
                 elementsSelectable
-                onNodeClick={(_ev, node) => {
-                  const match = [...capturedFrames].reverse().find((f) => f.step.nodeId === node.id);
-                  if (match) setSelectedFrameKey(match.key);
-                }}
+                onNodeClick={handleFlowNodeClick}
                 fitView
-                fitViewOptions={{ padding: 0.14 }}
+                fitViewOptions={RUN_FIT_VIEW_OPTIONS}
                 minZoom={0.2}
                 maxZoom={1.6}
-                proOptions={{ hideAttribution: true }}
+                proOptions={RUN_PRO_OPTIONS}
               >
                 <Background variant={BackgroundVariant.Dots} gap={24} size={1.15} color="#2a303c" />
                 <Controls showInteractive={false} />
@@ -799,23 +829,23 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
           )}
 
           {leftTab === 'raids' && (
-            <div className="stage-scroll-body">
+            <div className="stage-scroll-body" id="run-panel-raids" role="tabpanel" aria-labelledby="run-tab-raids">
               {detail.raids.length === 0 ? (
                 <p className="empty-state">No raid iterations started yet.</p>
               ) : (
                 <table className="runs-table compact-table">
                   <thead>
                     <tr>
-                      <th>Raid</th>
-                      <th>Status</th>
-                      <th>Skips</th>
-                      <th>Gold</th>
-                      <th>Elixir</th>
-                      <th>Dark</th>
-                      <th>Trophies</th>
-                      <th>Stars</th>
-                      <th>Walls</th>
-                      <th>Recovered</th>
+                      <th scope="col">Raid</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Skips</th>
+                      <th scope="col">Gold</th>
+                      <th scope="col">Elixir</th>
+                      <th scope="col">Dark</th>
+                      <th scope="col">Trophies</th>
+                      <th scope="col">Stars</th>
+                      <th scope="col">Walls</th>
+                      <th scope="col">Recovered</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -830,7 +860,9 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
                         <td className={`mono ${r.trophiesDelta >= 0 ? 'accent-emerald' : 'accent-crimson'}`}>
                           {r.trophiesDelta > 0 ? `+${r.trophiesDelta}` : r.trophiesDelta}
                         </td>
-                        <td className="mono accent-gold">{'★'.repeat(r.stars)}{'☆'.repeat(Math.max(0, 3 - r.stars))}</td>
+                        <td className="mono accent-gold" aria-label={`${r.stars} of 3 stars`}>
+                          {'★'.repeat(r.stars)}{'☆'.repeat(Math.max(0, 3 - r.stars))}
+                        </td>
                         <td className="mono">{r.wallsUpgraded}</td>
                         <td className="mono">{r.recovered ? <span className="accent-amber">Recovered</span> : '—'}</td>
                       </tr>
@@ -842,7 +874,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
           )}
 
           {leftTab === 'reports' && (
-            <div className="stage-scroll-body reports-stack">
+            <div className="stage-scroll-body reports-stack" id="run-panel-reports" role="tabpanel" aria-labelledby="run-tab-reports">
               {reports.length === 0 ? (
                 <p className="empty-state">No crash recoveries recorded for this run yet. Inject a fault in Lab to see automatic recovery proofs.</p>
               ) : (
@@ -909,6 +941,8 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               ) : (
                 <img
                   src={imgSrc}
+                  width={FRAME_W}
+                  height={FRAME_H}
                   alt={selectedFrame ? `Captured game frame ${selectedFrame.sha.slice(0, 8)}` : `Live game screen: ${activeObservation?.screen ?? 'connecting'}`}
                   className="tablet-screen-img"
                   onLoad={() => setScreenOffline(false)}
@@ -991,10 +1025,11 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
             <h2>Captured Frames (Time Machine)</h2>
             <span className="mono muted">{capturedFrames.length} frames · click any frame to inspect with X-Ray</span>
           </div>
-          <div className="filmstrip-scroll">
+          <div className="filmstrip-scroll" role="group" aria-label="Captured game frames">
             <button
               type="button"
               className={`frame-thumb frame-thumb-live${selectedFrameKey === null ? ' is-selected' : ''}`}
+              aria-pressed={selectedFrameKey === null}
               onClick={() => setSelectedFrameKey(null)}
             >
               <span className="frame-thumb-live-inner mono">
@@ -1009,10 +1044,11 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
                 key={f.key}
                 type="button"
                 className={`frame-thumb${selectedFrameKey === f.key ? ' is-selected' : ''}`}
+                aria-pressed={selectedFrameKey === f.key}
                 onClick={() => setSelectedFrameKey(f.key)}
                 title={`Raid ${f.step.raidIndex} · ${f.step.label} (${f.phase}) · ${f.obs?.screen ?? 'frame'}`}
               >
-                <img src={api.frameUrl(f.sha)} alt={`${f.step.label} ${f.phase}`} loading="lazy" />
+                <img src={api.frameUrl(f.sha)} width={128} height={72} alt={`${f.step.label} ${f.phase}`} loading="lazy" />
                 <span className="frame-thumb-caption mono">
                   R{f.step.raidIndex} · {f.obs?.screen ?? f.phase}
                 </span>
@@ -1043,6 +1079,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
                   key={cat}
                   type="button"
                   className={eventFilter === cat ? 'is-active' : ''}
+                  aria-pressed={eventFilter === cat}
                   onClick={() => setEventFilter(cat)}
                 >
                   {label}
@@ -1058,12 +1095,12 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               <table className="events-table mono">
                 <thead>
                   <tr>
-                    <th>#</th>
-                    <th>Time</th>
-                    <th>Raid</th>
-                    <th>Event</th>
-                    <th>PID / Ep</th>
-                    <th>Detail</th>
+                    <th scope="col">#</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Raid</th>
+                    <th scope="col">Event</th>
+                    <th scope="col">PID / Ep</th>
+                    <th scope="col">Detail</th>
                   </tr>
                 </thead>
                 <tbody>

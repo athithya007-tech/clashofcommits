@@ -109,7 +109,7 @@ export function RunsPage({ onToast }: RunsPageProps) {
       if (debounceTimer !== null) return;
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
-        void loadRuns();
+        if (!ac.signal.aborted) void loadRuns(ac.signal);
       }, 450);
     };
 
@@ -122,7 +122,9 @@ export function RunsPage({ onToast }: RunsPageProps) {
       },
     });
 
-    const interval = window.setInterval(() => void loadRuns(), 5000);
+    const interval = window.setInterval(() => {
+      if (!ac.signal.aborted) void loadRuns(ac.signal);
+    }, 5000);
     return () => {
       ac.abort();
       unsub();
@@ -162,7 +164,7 @@ export function RunsPage({ onToast }: RunsPageProps) {
           <p>Live and historical raid sessions with loot accounting, crash recoveries, and zero-gem proof.</p>
         </div>
         <div className="page-head-actions">
-          <button type="button" className="btn btn-sm" onClick={() => void loadRuns()} disabled={refreshing}>
+          <button type="button" className="btn btn-sm" onClick={() => void loadRuns()} disabled={refreshing} aria-busy={refreshing}>
             <RefreshCw size={13} className={refreshing ? 'is-spin' : ''} aria-hidden />
             Refresh
           </button>
@@ -219,15 +221,15 @@ export function RunsPage({ onToast }: RunsPageProps) {
           <table className="runs-table">
             <thead>
               <tr>
-                <th>Run ID</th>
-                <th>Workflow</th>
-                <th>Status</th>
-                <th>Raids</th>
-                <th>Loot (G / E / DE)</th>
-                <th>Trophies Δ</th>
-                <th>Durability Proof</th>
-                <th>Created</th>
-                <th className="col-actions">Actions</th>
+                <th scope="col">Run ID</th>
+                <th scope="col">Workflow</th>
+                <th scope="col">Status</th>
+                <th scope="col">Raids</th>
+                <th scope="col">Loot (G / E / DE)</th>
+                <th scope="col">Trophies Δ</th>
+                <th scope="col">Durability Proof</th>
+                <th scope="col">Created</th>
+                <th scope="col" className="col-actions">Actions</th>
               </tr>
             </thead>
             <tbody>
