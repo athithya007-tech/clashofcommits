@@ -136,7 +136,15 @@ export function LabPage({ onToast, system, activeRun }: LabPageProps) {
       setJudgeFlagId(armed.flagId);
 
       if (launchIfIdle && !activeRun) {
-        const queued = await api.publishAndQueue('dead-base-farmer', { count: 1 });
+        const workflows = await api.listWorkflows();
+        let targetWfId =
+          workflows.find((w) => w.id === 'dead-base-farmer' || w.id === 'wf_dead-base-farmer')?.id ??
+          workflows[0]?.id;
+        if (!targetWfId) {
+          const created = await api.createWorkflow({ name: 'Dead-Base Farmer ×10', templateId: 'dead-base-farmer' });
+          targetWfId = created.id;
+        }
+        const queued = await api.publishAndQueue(targetWfId, { count: 1 });
         const runId = queued.runIds[0];
         if (runId) {
           setJudgeRunId(runId);

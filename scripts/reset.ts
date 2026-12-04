@@ -7,7 +7,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WorkflowTemplate } from '../shared/types';
 import { openEngineDb } from '../server/src/db';
+import { createWorkflow, publishWorkflow } from '../server/src/repo';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SUFFIXES = ['', '-wal', '-shm', '-journal'];
@@ -50,13 +52,6 @@ function listDbFiles(path: string): string[] {
   return readdirSync(dirname(path)).filter((f) => f.startsWith(name)).sort();
 }
 
-interface TemplateFile {
-  id?: unknown;
-  name?: unknown;
-  version?: unknown;
-  definition?: unknown;
-}
-
 function seedTemplates(db: ReturnType<typeof openEngineDb>, templatesDir: string): string[] {
   if (!existsSync(templatesDir)) return [];
   const files = readdirSync(templatesDir)
@@ -65,22 +60,26 @@ function seedTemplates(db: ReturnType<typeof openEngineDb>, templatesDir: string
   if (files.length === 0) return [];
 
   const now = Date.now();
-  const stmt = db.prepare(
-    `INSERT OR REPLACE INTO workflows (id, name, version, definition_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  );
-
   const seeded: string[] = [];
   for (const file of files) {
     const raw = readFileSync(resolve(templatesDir, file), 'utf8');
-    const parsed = JSON.parse(raw) as TemplateFile;
-    const fallbackId = basename(file, '.json');
-    const id = typeof parsed.id === 'string' && parsed.id.length > 0 ? parsed.id : fallbackId;
-    const name = typeof parsed.name === 'string' && parsed.name.length > 0 ? parsed.name : id;
-    const version = typeof parsed.version === 'number' && Number.isInteger(parsed.version) ? parsed.version : 1;
-    const definitionJson = parsed.definition !== undefined ? JSON.stringify(parsed.definition) : raw;
-    stmt.run(id, name, version, definitionJson, now, now);
-    seeded.push(`${id} (${file})`);
+    const parsed = WorkflowTemplate.safeParse(JSON.parse(raw));
+    if (!parsed.success) {
+      console.warn(`reset: skipping invalid template ${file}`);
+      continue;
+    }
+    const tpl = parsed.data;
+    createWorkflow(
+      db,
+      { id: tpl.id, name: tpl.name, draft: tpl.definition, guardrails: tpl.guardrails },
+      now,
+    );
+    try {
+      publishWorkflow(db, tpl.id, now);
+    } catch {
+      // invalid draft remains unpublished
+    }
+    seeded.push(`${tpl.id} (${file})`);
   }
   return seeded;
 }
