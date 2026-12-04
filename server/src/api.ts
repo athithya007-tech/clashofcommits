@@ -12,7 +12,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nanoid } from 'nanoid';
 import type { z } from 'zod';
-import { computeInvariants, fetchEvidence } from '../../scripts/verify';
 import { validateGraph } from '../../shared/graph';
 import {
   CreateChaosFlagRequest, CreateRunRequest, CreateScheduleRequest, CreateWorkflowRequest, DemoResetRequest, GameChaosState,
@@ -24,6 +23,7 @@ import {
 } from '../../shared/types';
 import { createOutbox, WEBHOOK_SETTING } from './alerts/outbox';
 import { bootRecovery } from './boot';
+import { computeInvariants, fetchEvidence } from './invariants';
 import { dataDir, openEngineDb, type DB } from './db';
 import {
   activeRunCount, addChaosFlag, cancelRun, createRun, createSchedule, createWorkflow, deleteChaosFlag, deleteSchedule,
