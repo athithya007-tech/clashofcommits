@@ -353,8 +353,16 @@ describe('click_next', () => {
     exec.screen = 'MATCH_FOUND';
     const r = await run({ exec, config: { kind: 'click_next' }, cur: { skips: 3 } });
     expect(exec.decisions.map((d) => [d.rule, d.passed])).toEqual([['MAX_CONSECUTIVE_SKIPS', true]]);
-    expect(exec.calls).toEqual(['ensure:MATCH_FOUND', 'navigate:MATCH_NEXT', 'waitFor:5000']);
+    expect(exec.calls).toEqual(['ensure:MATCH_FOUND|HOME', 'navigate:MATCH_NEXT', 'waitFor:5000']);
     expect(r).toMatchObject({ branch: 'out', skipsInc: 1, raidDelta: { skips: 1 } });
+  });
+  it('a reload left us on HOME: searches again instead of failing', async () => {
+    const exec = new FakeExec();
+    exec.screen = 'HOME';
+    const r = await run({ exec, config: { kind: 'click_next' }, cur: { skips: 3 } });
+    expect(exec.calls).toContain('navigate:HOME_ATTACK');
+    expect(exec.calls).not.toContain('navigate:MATCH_NEXT');
+    expect(r).toMatchObject({ branch: 'out', skipsInc: 1 });
   });
   it('at the cap: taps MATCH_END (back HOME) and aborts with MAX_CONSECUTIVE_SKIPS', async () => {
     const exec = new FakeExec();

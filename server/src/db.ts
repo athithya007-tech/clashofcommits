@@ -180,6 +180,9 @@ CREATE TABLE IF NOT EXISTS execution_events (
   created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_run ON execution_events(run_id, id);
+-- hot lookups: per-run intents (verify/RunDetail), outbox and scheduler ticks (1 s each)
+CREATE INDEX IF NOT EXISTS idx_intents_run ON action_intents(run_id, raid_index);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled, next_run_at);
 
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,6 +199,8 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
   delivered_at  INTEGER,
   UNIQUE (event_id, kind)
 );
+
+CREATE INDEX IF NOT EXISTS idx_deliveries_due ON webhook_deliveries(status, next_retry_at);
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
 

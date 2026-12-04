@@ -64,3 +64,12 @@ describe('SEC-1 / SEC-7', () => {
     expect(Guardrails.safeParse(T1.guardrails).success).toBe(true);
   });
 });
+
+describe('SEC-9 outbox', () => {
+  it('only HTTPS Discord webhook URLs are dispatchable (no loopback/private SSRF via env)', async () => {
+    const { isDiscordWebhook } = await import('../src/alerts/outbox');
+    expect(isDiscordWebhook('https://discord.com/api/webhooks/1/x')).toBe(true);
+    for (const u of ['http://discord.com/api/webhooks/1/x', 'http://127.0.0.1:4000/api/server/kill', 'https://discord.com.evil.io/api/webhooks/1'])
+      expect(isDiscordWebhook(u), u).toBe(false);
+  });
+});

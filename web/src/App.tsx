@@ -56,7 +56,8 @@ export default function App() {
     <div className={`shell${apiDown ? ' is-api-down' : ''}`}>
       <StatusBar system={system} apiDown={apiDown} activeRun={activeRun} />
 
-      <nav className="rail" aria-label="Primary">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <nav className="rail" aria-label="Primary navigation">
         <a
           className="rail-brand"
           href={hrefFor({ name: 'build', workflowId: DEFAULT_WORKFLOW_ID })}
@@ -133,7 +134,7 @@ export default function App() {
         <div className="header-actions">{headerActions}</div>
       </header>
 
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
         {route.name === 'build' ? (
           <BuildPage workflowId={route.workflowId} onToast={toast} onHeaderSlot={setHeaderActions} />
         ) : route.name === 'runs' ? (

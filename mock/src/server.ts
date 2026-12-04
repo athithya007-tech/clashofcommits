@@ -107,6 +107,12 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
   let frozenPng: Buffer | null = null;
 
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   app.use(express.json({ limit: '256kb' }));
 
   // Advance timers on every HTTP request (PRD §6.7)

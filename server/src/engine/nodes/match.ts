@@ -35,6 +35,11 @@ export const searchMatch: KindHandler<'search_match'> = async (x) => {
   };
 };
 
+async function researchFromHome(x: Parameters<KindHandler<'click_next'>>[0]): Promise<Observation> {
+  await x.exec.navigate('HOME_ATTACK', ['SEARCHING', 'MATCH_FOUND']);
+  return x.exec.waitFor((o) => o.screen === 'MATCH_FOUND', 5000);
+}
+
 export const clickNext: KindHandler<'click_next'> = async (x) => {
   const max = x.g.maxConsecutiveSkips;
   if (x.cur.skips >= max) {
@@ -47,9 +52,16 @@ export const clickNext: KindHandler<'click_next'> = async (x) => {
     }
   }
   x.exec.guard('MAX_CONSECUTIVE_SKIPS', x.cur.skips < max, `skips ${x.cur.skips} vs max ${max}`);
-  const before = await x.exec.ensure(['MATCH_FOUND']);
-  await x.exec.navigate('MATCH_NEXT', ['SEARCHING', 'MATCH_FOUND']);
-  const after = await x.exec.waitFor((o) => o.screen === 'MATCH_FOUND' && o.frameSha !== before.frameSha, 5000);
+  const before = await x.exec.ensure(['MATCH_FOUND', 'HOME']);
+  let after: Observation;
+  if (before.screen === 'HOME') {
+    // a reload popup (POPUP_RELOAD) dropped the scout and returned us HOME: searching again yields the next base
+    after = await researchFromHome(x);
+  } else {
+    await x.exec.navigate('MATCH_NEXT', ['SEARCHING', 'MATCH_FOUND', 'HOME']);
+    after = await x.exec.waitFor((o) => (o.screen === 'MATCH_FOUND' && o.frameSha !== before.frameSha) || o.screen === 'HOME', 5000);
+    if (after.screen === 'HOME') after = await researchFromHome(x);
+  }
   return { branch: 'out', output: null, skipsInc: 1, raidDelta: { skips: 1 }, ...obsFields(before, after), guardrails: [] };
 };
 

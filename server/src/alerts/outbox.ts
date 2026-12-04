@@ -24,8 +24,13 @@ export type Formatter = (a: AlertInput) => DiscordBody;
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) =>
   Promise<{ status: number; headers: { get(name: string): string | null }; text(): Promise<string> }>;
 
+const DISCORD_PREFIXES = ['https://discord.com/api/webhooks/', 'https://discordapp.com/api/webhooks/'];
+/** SEC-9: only HTTPS Discord webhook URLs are ever POSTed to (no SSRF to loopback/private hosts via the env var). */
+export const isDiscordWebhook = (u: string): boolean => DISCORD_PREFIXES.some((p) => u.startsWith(p));
+
 export function webhookUrl(db: DB): string | null {
-  return process.env.DISCORD_WEBHOOK_URL || getSetting<string>(db, WEBHOOK_SETTING) || null;
+  const url = process.env.DISCORD_WEBHOOK_URL || getSetting<string>(db, WEBHOOK_SETTING) || null;
+  return url && isDiscordWebhook(url) ? url : null;
 }
 
 // --- fallback formatter (§9.8) --------------------------------------------------------------------

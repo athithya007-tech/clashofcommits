@@ -282,6 +282,12 @@ export function createApi(deps: ApiDeps): Api {
   const sse = createSseHub(db, () => system, deps.sse);
   const app = express();
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   app.use(cors({ origin: ALLOWED_ORIGINS }));
   // SEC-2: mutating requests must be JSON (forces a CORS preflight for cross-site callers)
   app.use((req, _res, next) => {

@@ -909,7 +909,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               ) : (
                 <img
                   src={imgSrc}
-                  alt={selectedFrame ? `Captured game frame ${selectedFrame.sha.slice(0, 8)}` : 'Live Clash of Clans game screen'}
+                  alt={selectedFrame ? `Captured game frame ${selectedFrame.sha.slice(0, 8)}` : `Live game screen: ${activeObservation?.screen ?? 'connecting'}`}
                   className="tablet-screen-img"
                   onLoad={() => setScreenOffline(false)}
                   onError={() => {
@@ -1106,7 +1106,8 @@ function VisionXRayOverlay({ observation }: { observation: Observation }) {
       className="xray-svg"
       viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
       preserveAspectRatio="none"
-      aria-label={`Vision X-Ray overlay for ${screen}`}
+      aria-hidden="true"
+      focusable="false"
     >
       {/* Interactive buttons & deploy field */}
       {buttons.map(([btnId, spec]) => {

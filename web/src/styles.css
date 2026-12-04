@@ -20,7 +20,7 @@
 
   --ink: #f5f2eb;
   --ink-2: #b4b0a8;
-  --ink-3: #8a867e;
+  --ink-3: #9a968e; /* ≥4.5:1 on --bg-elevated */
 
   --gold: #eab308;       --gold-ink: #facc15;       --gold-tint: #2a2411;
   --elixir: #d946ef;     --elixir-ink: #e879f9;     --elixir-tint: #2b1530;
@@ -52,6 +52,8 @@ body { overflow: hidden; background: var(--bg-base); color: var(--ink); }
 ::selection { background: rgba(234, 179, 8, 0.28); color: var(--ink); }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+.skip-link { position: absolute; left: 8px; top: -48px; z-index: 1000; padding: 8px 12px; background: var(--bg-elevated); color: var(--ink); border: 1px solid var(--gold); border-radius: 6px; }
+.skip-link:focus { top: 8px; }
 * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 button, select, input, textarea { font: inherit; color: inherit; }
