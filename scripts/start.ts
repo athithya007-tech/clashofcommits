@@ -80,7 +80,7 @@ const server = createServer((req, res) => {
   }
 
   // static file, else SPA fallback to index.html (client routes: /build, /runs, /runs/:id)
-  const path = decodeURIComponent(url.split('?')[0]);
+  const path = decodeURIComponent(url.split('?')[0] ?? '/');
   const file = normalize(join(DIST, path));
   const isFile = file.startsWith(DIST) && existsSync(file) && statSync(file).isFile();
   const target = isFile ? file : join(DIST, 'index.html');
