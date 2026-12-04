@@ -125,7 +125,7 @@ describe('ocr (§6.4)', () => {
       expect(o.screen).toBe(screen);
       expect(o.values, `state ${i}`).toEqual(values);
     }
-  });
+  }, 30_000); // CPU-bound; e2e suites run real processes in parallel
 });
 
 describe('dhash (V-3)', () => {

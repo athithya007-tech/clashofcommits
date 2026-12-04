@@ -1,21 +1,20 @@
 /**
- * Test harness: REAL processes, REAL temp SQLite files. No DB mocking.
- *   - mock external services: separate child process with its own temp mock.db
- *   - worker(s): separate child processes spawned by the real supervisor (or extra ones for T12)
- *   - API: the real Express app, in this process, on an ephemeral port
+ * e2e harness (PRD.md v1.1 §13): REAL processes on random ports with a temporary DATA_DIR. No DB mocking.
+ * `startStack()` launches scripts/guardian.ts, which spawns the game and the server; the server boots, recovers and
+ * spawns the worker. The test keeps its own WAL connection to engine.db for setup and assertions.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import type { Server } from 'node:http';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApi, listen } from '../src/api';
-import { DEFAULT_WORKFLOW_ID, openEngineDb, seedDefaultWorkflow, type DB } from '../src/db';
-import { createSupervisor, WORKER_SCRIPT, type Supervisor } from '../src/supervisor';
+import { WorkflowTemplate, type Guardrails, type WorkflowDef } from '../../shared/types';
+import { openEngineDb, type DB } from '../src/db';
+import { createRun, createWorkflow, getEvents, publishWorkflow, type StoredEvent } from '../src/repo';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const MOCK_SCRIPT = join(REPO_ROOT, 'mock', 'src', 'server.ts');
+const GUARDIAN = join(REPO_ROOT, 'scripts', 'guardian.ts');
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -36,255 +35,162 @@ export async function waitFor<T>(what: string, fn: () => T | Promise<T>, timeout
   }
 }
 
-/** Engine timing for tests (SPEC §6: tests use LEASE_TTL_MS=1500). */
-export const TEST_ENGINE_ENV = {
-  LEASE_TTL_MS: '1500',
-  HEARTBEAT_MS: '400',
-  POLL_MS: '100',
-  HTTP_TIMEOUT_MS: '3000',
-  BACKOFF_CAP_MS: '8000',
-};
-
-export interface ApiResult<T = any> {
-  status: number;
-  body: T;
-}
-
-export interface TestEnv {
-  dir: string;
-  engineDbPath: string;
-  mockUrl: string;
-  apiUrl: string;
-  /** Separate read/write connection to the same engine.db (WAL), for assertions. */
-  db: DB;
-  supervisor: Supervisor;
-  workerEnv: NodeJS.ProcessEnv;
-  workerLogs: string[];
-  api<T = any>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<ApiResult<T>>;
-  /** Start the supervised worker and wait until its heartbeat is fresh. */
-  startWorker(): Promise<number>;
-  /** SIGKILL the supervised worker via the API and wait for the process to exit. */
-  killWorker(): Promise<number>;
-  /** Wait for the supervised worker process to exit on its own (e.g. a chaos self-SIGKILL). */
-  waitWorkerExit(): Promise<void>;
-  /** An extra, unsupervised worker process (T12). */
-  spawnExtraWorker(): ChildProcess;
-  close(): Promise<void>;
-}
-
-function drain(child: ChildProcess, sink: string[]): void {
-  for (const stream of [child.stdout, child.stderr]) {
-    stream?.setEncoding('utf8');
-    stream?.on('data', (chunk: string) => {
-      for (const line of chunk.split('\n')) if (line.trim()) sink.push(line);
+export function freePort(): Promise<number> {
+  return new Promise((ok, fail) => {
+    const s = createServer();
+    s.unref();
+    s.on('error', fail);
+    s.listen(0, '127.0.0.1', () => {
+      const a = s.address();
+      const port = typeof a === 'object' && a ? a.port : 0;
+      s.close(() => ok(port));
     });
+  });
+}
+
+export function isAlive(pid: number | null | undefined): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
 }
 
-async function startMock(dir: string, slowMs: number): Promise<{ proc: ChildProcess; url: string }> {
-  const proc = spawn(process.execPath, ['--import', 'tsx', MOCK_SCRIPT], {
-    cwd: REPO_ROOT,
-    env: { ...process.env, MOCK_DB: join(dir, 'mock.db'), MOCK_PORT: '0', MOCK_SLOW_MS: String(slowMs) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  const lines: string[] = [];
-  drain(proc, lines);
-  const port = await waitFor('mock to listen', () => {
-    for (const l of lines) {
-      try {
-        const j = JSON.parse(l) as { svc?: string; port?: number };
-        if (j.svc === 'mock' && j.port) return j.port;
-      } catch {}
-    }
-    if (proc.exitCode !== null) throw new Error(`mock exited: ${lines.join('\n')}`);
-    return 0;
-  });
-  return { proc, url: `http://127.0.0.1:${port}` };
+export function killPid(pid: number | null | undefined): void {
+  if (!pid) return;
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* already gone */
+  }
 }
 
-export async function startEnv(opts: { workerEnv?: Record<string, string>; mockSlowMs?: number; autoStartWorker?: boolean } = {}): Promise<TestEnv> {
-  const dir = mkdtempSync(join(tmpdir(), 'stepledger-it-'));
-  const engineDbPath = join(dir, 'engine.db');
-  const db = openEngineDb(engineDbPath);
-  seedDefaultWorkflow(db);
+/** Engine timing for e2e (faster leases than the demo's 4 s TTL). */
+export const TEST_ENGINE_ENV = { LEASE_TTL_MS: '2000', HEARTBEAT_MS: '500', POLL_MS: '100', DEMO_PACE: 'fast' };
 
-  const mock = await startMock(dir, opts.mockSlowMs ?? 5000);
-  const workerEnv: NodeJS.ProcessEnv = { ENGINE_DB: engineDbPath, MOCK_URL: mock.url, ...TEST_ENGINE_ENV, ...opts.workerEnv };
-  const workerLogs: string[] = [];
-  const supervisor = createSupervisor({ db, env: workerEnv, stdio: 'pipe', log: (m) => workerLogs.push(`[supervisor] ${m}`) });
-  const extraWorkers: ChildProcess[] = [];
+export const T1 = WorkflowTemplate.parse(
+  JSON.parse(readFileSync(resolve(REPO_ROOT, 'shared', 'templates', 'dead-base-farmer.json'), 'utf8')),
+);
 
-  const app = createApi({ db, supervisor, mockBaseUrl: mock.url });
-  const { server, port } = await listen(app, 0);
-  const apiUrl = `http://127.0.0.1:${port}`;
+export function t1(raids?: number): { def: WorkflowDef; g: Guardrails } {
+  const def = structuredClone(T1.definition);
+  if (raids !== undefined) for (const n of def.nodes) if (n.config.kind === 'loop') n.config.count = raids;
+  return { def, g: structuredClone(T1.guardrails) };
+}
 
-  const api: TestEnv['api'] = async (method, path, body) => {
-    const res = await fetch(apiUrl + path, {
-      method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? null : JSON.stringify(body),
+export interface GuardianJson {
+  guardianPid: number;
+  server: { pid: number | null; starts: number };
+  game: { pid: number | null; starts: number };
+  updatedAt: number;
+}
+
+export interface Stack {
+  dir: string;
+  apiUrl: string;
+  mockUrl: string;
+  db: DB;
+  logs: string[];
+  guardian: ChildProcess;
+  guardianState(): GuardianJson | null;
+  events(runId?: string): StoredEvent[];
+  /** Pid of the worker currently holding the run's lease (from lease_owner = 'worker-<pid>'). */
+  leaseWorkerPid(runId: string): number | null;
+  /** Create + publish T1 (optionally with fewer raids) and queue one run. */
+  queueT1(raids?: number, mutate?: (def: WorkflowDef, g: Guardrails) => void): string;
+  close(): Promise<void>;
+}
+
+export async function startStack(opts: { env?: Record<string, string> } = {}): Promise<Stack> {
+  const dir = mkdtempSync(join(tmpdir(), 'raidledger-e2e-'));
+  const [apiPort, mockPort] = [await freePort(), await freePort()];
+  const apiUrl = `http://127.0.0.1:${apiPort}`;
+  const mockUrl = `http://127.0.0.1:${mockPort}`;
+  const env = {
+    ...process.env, ...TEST_ENGINE_ENV, DATA_DIR: dir, API_PORT: String(apiPort), MOCK_PORT: String(mockPort), MOCK_URL: mockUrl,
+    BIND_HOST: '127.0.0.1', ...opts.env,
+  };
+  delete (env as Record<string, string | undefined>).MOCK_DB;
+  const db = openEngineDb(join(dir, 'engine.db'));
+  const logs: string[] = [];
+  const guardian = spawn(process.execPath, ['--import', 'tsx', GUARDIAN], {
+    cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false,
+  });
+  for (const s of [guardian.stdout, guardian.stderr]) {
+    s?.setEncoding('utf8');
+    s?.on('data', (c: string) => {
+      for (const l of c.split('\n')) if (l.trim()) logs.push(l);
+      if (logs.length > 4000) logs.splice(0, logs.length - 4000);
     });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
+  }
+  const gfile = join(dir, 'guardian.json');
+  const guardianState = (): GuardianJson | null => {
+    try {
+      return existsSync(gfile) ? (JSON.parse(readFileSync(gfile, 'utf8')) as GuardianJson) : null;
+    } catch {
+      return null;
+    }
   };
 
-  const env: TestEnv = {
-    dir,
-    engineDbPath,
-    mockUrl: mock.url,
-    apiUrl,
-    db,
-    supervisor,
-    workerEnv,
-    workerLogs,
-    api,
-    async startWorker() {
-      const r = await api<{ pid: number }>('POST', '/api/worker/start');
-      if (r.status !== 200) throw new Error(`start worker failed: ${r.status} ${JSON.stringify(r.body)}`);
-      const c = supervisor.child!;
-      drain(c, workerLogs);
-      await waitFor('worker heartbeat', async () => (await api('GET', '/api/worker/status')).body.alive === true);
-      return r.body.pid;
+  const stack: Stack = {
+    dir, apiUrl, mockUrl, db, logs, guardian, guardianState,
+    events: (runId) => getEvents(db, { ...(runId ? { runId } : {}), limit: 1_000_000 }),
+    leaseWorkerPid(runId) {
+      const owner = db.prepare(`SELECT lease_owner FROM workflow_runs WHERE id = ?`).pluck().get(runId) as string | null | undefined;
+      const m = owner ? /^worker-(\d+)$/.exec(owner) : null;
+      return m ? Number(m[1]) : null;
     },
-    async killWorker() {
-      const c = supervisor.child!;
-      const exited = new Promise<void>((r) => (c.exitCode !== null || c.signalCode !== null ? r() : c.once('exit', () => r())));
-      const r = await api<{ killedPid: number }>('POST', '/api/worker/kill');
-      if (r.status !== 202) throw new Error(`kill worker failed: ${r.status} ${JSON.stringify(r.body)}`);
-      await exited;
-      return r.body.killedPid;
-    },
-    async waitWorkerExit() {
-      const c = supervisor.child;
-      if (!c) return;
-      await waitFor('worker process exit', () => c.exitCode !== null || c.signalCode !== null, 15_000);
-    },
-    spawnExtraWorker() {
-      const c = spawn(process.execPath, ['--import', 'tsx', WORKER_SCRIPT], {
-        cwd: REPO_ROOT,
-        env: { ...process.env, ...workerEnv },
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-      });
-      drain(c, workerLogs);
-      extraWorkers.push(c);
-      return c;
+    queueT1(raids, mutate) {
+      const { def, g } = t1(raids);
+      mutate?.(def, g);
+      const wf = createWorkflow(db, { name: T1.name, draft: def, guardrails: g });
+      publishWorkflow(db, wf.id);
+      return createRun(db, { workflowId: wf.id, triggerKind: 'MANUAL', triggerKey: `e2e-${Date.now()}` }).runId;
     },
     async close() {
-      supervisor.killWorker();
-      for (const w of extraWorkers) if (w.exitCode === null) w.kill('SIGKILL');
-      mock.proc.kill('SIGKILL');
-      await new Promise<void>((r) => {
-        server.closeAllConnections();
-        server.close(() => r());
-      });
-      // Bounded wait: a child that never reports 'exit' must fail loudly, not hang the whole suite.
-      const procs = [supervisor.child, mock.proc, ...extraWorkers].filter((p): p is ChildProcess => p !== null);
-      const exited = (p: ChildProcess) => p.exitCode !== null || p.signalCode !== null;
-      await Promise.all(
-        procs.map((p) =>
-          exited(p)
-            ? null
-            : Promise.race([new Promise((r) => p.once('exit', r)), sleep(5000)]).then(() => {
-                if (!exited(p)) {
-                  p.kill('SIGKILL');
-                  console.warn(`[helpers] pid ${p.pid} did not exit within 5s of SIGKILL; killed again`);
-                }
-              }),
-        ),
-      );
+      const st = guardianState();
+      const workers = db.prepare(`SELECT pid FROM workers`).pluck().all() as number[];
+      killPid(guardian.pid);
+      killPid(st?.server.pid);
+      killPid(st?.game.pid);
+      // a new server may have been spawned between reading the file and killing the guardian
+      killPid(guardianState()?.server.pid);
+      killPid(guardianState()?.game.pid);
+      await sleep(300);
+      for (const pid of [...workers, ...(db.prepare(`SELECT pid FROM workers`).pluck().all() as number[])]) {
+        if (pid !== process.pid) killPid(pid);
+      }
       db.close();
-      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     },
   };
 
-  if (opts.autoStartWorker !== false) await env.startWorker();
-  return env;
+  try {
+    await waitFor('game + server up', async () => {
+      const st = guardianState();
+      if (!st?.server.pid || !st.game.pid) return false;
+      const h = await fetch(`${mockUrl}/health`).then((r) => r.ok, () => false);
+      const booted = db.prepare(`SELECT COUNT(*) FROM server_boots`).pluck().get() as number;
+      return h && booted >= 1;
+    }, 30_000, 100);
+  } catch (e) {
+    await stack.close();
+    throw new Error(`${(e as Error).message}\n${logs.slice(-40).join('\n')}`);
+  }
+  return stack;
 }
 
-// ---------------------------------------------------------------------------
-// Assertion helpers
-// ---------------------------------------------------------------------------
-
-export const ORDER = (orderId: string) => ({ orderId, buyerEmail: 'ananya@example.com', eventName: 'Clash of Commits' });
-
-export async function createRun(env: TestEnv, orderId: string): Promise<string> {
-  const r = await env.api<{ runId: string; deduplicated: boolean }>('POST', '/api/runs', {
-    workflowId: DEFAULT_WORKFLOW_ID,
-    triggerKey: orderId,
-    input: ORDER(orderId),
-  });
-  if (r.status !== 201) throw new Error(`create run failed: ${r.status} ${JSON.stringify(r.body)}`);
-  return r.body.runId;
-}
-
-export async function runView(env: TestEnv, runId: string) {
-  return (await env.api('GET', `/api/runs/${runId}`)).body as import('../../shared/types').GetRunResponse;
-}
-
-export async function waitRunStatus(env: TestEnv, runId: string, status: string, timeoutMs = 15_000) {
-  return waitFor(`run ${runId} → ${status}`, async () => {
-    const v = await runView(env, runId);
-    return v.run.status === status ? v : null;
-  }, timeoutMs);
-}
-
-export async function waitStep(env: TestEnv, runId: string, nodeId: string, pred: (s: import('../../shared/types').StepView) => boolean, what: string) {
-  return waitFor(`${nodeId} ${what}`, async () => {
-    const v = await runView(env, runId);
-    return v.steps.find((s) => s.nodeId === nodeId && pred(s)) ?? null;
-  });
-}
-
-export async function waitEvent(env: TestEnv, runId: string, type: string, nodeId?: string) {
-  return waitFor(`event ${type}${nodeId ? ` on ${nodeId}` : ''}`, async () => {
-    const v = await runView(env, runId);
-    return v.events.find((e) => e.eventType === type && (nodeId === undefined || e.nodeId === nodeId)) ?? null;
-  });
-}
-
-export async function evidence(env: TestEnv, orderId: string) {
-  return (await env.api('GET', `/api/external-world?orderId=${encodeURIComponent(orderId)}`)).body as {
-    tickets: number;
-    emails: number;
-    sheetRows: number;
-    requests: { created: number; replayed: number; rejected: number };
-    duplicatesBlocked: number;
-    ticketIds: string[];
-    recent: { service: string; outcome: string; idempotencyKey: string | null }[];
+export function runStatus(db: DB, runId: string): { status: string; raid_index: number; error_message: string | null; lease_epoch: number } {
+  return db.prepare(`SELECT status, raid_index, error_message, lease_epoch FROM workflow_runs WHERE id = ?`).get(runId) as {
+    status: string; raid_index: number; error_message: string | null; lease_epoch: number;
   };
 }
 
-export async function setFault(env: TestEnv, service: 'tickets' | 'email' | 'sheet', mode: string) {
-  const r = await env.api('POST', '/api/chaos/service', { service, mode });
-  if (r.status !== 200) throw new Error(`set fault failed: ${r.status} ${JSON.stringify(r.body)}`);
-  return r.body;
-}
-
-/** Edit one node's config in the default workflow via PUT (new runs snapshot it). */
-export async function patchNodeConfig(env: TestEnv, nodeId: string, patch: Record<string, unknown>) {
-  const wf = (await env.api('GET', `/api/workflows/${DEFAULT_WORKFLOW_ID}`)).body.workflow;
-  const def = structuredClone(wf.definition);
-  const node = def.nodes.find((n: { id: string }) => n.id === nodeId);
-  Object.assign(node.config, patch);
-  const r = await env.api('PUT', `/api/workflows/${DEFAULT_WORKFLOW_ID}`, { definition: def });
-  if (r.status !== 200) throw new Error(`PUT workflow failed: ${r.status} ${JSON.stringify(r.body)}`);
-  return r.body.workflow;
-}
-
-/** Run scripts/verify.ts as a real child process against this env. */
-export function runVerifyScript(env: TestEnv, orderId: string): Promise<{ code: number | null; output: string }> {
-  return new Promise((ok) => {
-    const c = spawn(process.execPath, ['--import', 'tsx', join(REPO_ROOT, 'scripts', 'verify.ts'), orderId], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, ENGINE_DB: env.engineDbPath, MOCK_URL: env.mockUrl },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-    let output = '';
-    c.stdout.on('data', (d) => (output += d));
-    c.stderr.on('data', (d) => (output += d));
-    c.on('exit', (code) => ok({ code, output }));
-  });
+export async function waitRunDone(db: DB, runId: string, timeoutMs: number): Promise<string> {
+  return waitFor(`run ${runId} terminal`, () => {
+    const s = runStatus(db, runId).status;
+    return ['COMPLETED', 'FAILED', 'NEEDS_ATTENTION', 'ABORTED_GUARDRAIL', 'CANCELLED'].includes(s) ? s : null;
+  }, timeoutMs, 200);
 }
