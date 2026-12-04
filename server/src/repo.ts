@@ -921,6 +921,13 @@ export function commitStep(
     ensureRaid(db, ctx, cur.raid_index, now);
     if (r.raidDelta) addRaidDelta(db, ctx.runId, cur.raid_index, r.raidDelta);
 
+    if (r.sandbox) {
+      // §7.8 fail-closed: every evaluation is recorded, errors included
+      appendEvent(db, leaseEvent(ctx, 'SANDBOX_EVALUATED', {
+        ...at, payload: { stepKey: cur.step_key, ok: r.sandbox.ok, verdict: r.sandbox.verdict, reason: r.sandbox.reason,
+          durationMs: r.sandbox.durationMs, errorClass: r.sandbox.error?.class ?? null },
+      }));
+    }
     if (r.branch !== 'out') {
       appendEvent(db, leaseEvent(ctx, 'BRANCH_TAKEN', { ...at, payload: { stepKey: cur.step_key, branch: r.branch, next: next.nodeId } }));
     }
