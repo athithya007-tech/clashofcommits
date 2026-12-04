@@ -105,7 +105,7 @@ export interface RunRow {
   last_worker_id: string | null;
   next_wake_at: number;
   deadline_at: number;
-  pause_requested: 0 | 1;
+  pause_requested: 0 | 1 | 2; // 2 = cancel at the next step boundary
   error_message: string | null;
   created_at: number;
   started_at: number | null;
@@ -598,8 +598,9 @@ export function markRunning(db: DB, ctx: LeaseCtx, now: number = Date.now()): Ru
   });
 }
 
+/** pause_requested: 0 = none, 1 = pause at the next step boundary, 2 = cancel at the next step boundary (§8.2). */
 export function pauseRequested(db: DB, runId: string): boolean {
-  return (db.prepare(`SELECT pause_requested FROM workflow_runs WHERE id = ?`).pluck().get(runId) as number | undefined) === 1;
+  return ((db.prepare(`SELECT pause_requested FROM workflow_runs WHERE id = ?`).pluck().get(runId) as number | undefined) ?? 0) >= 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -1055,6 +1056,12 @@ function stepInRun(db: DB, ctx: LeaseCtx, stepId: string): StepRow {
 export function pauseRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): void {
   withImmediateTx(db, () => {
     const run = assertLease(db, ctx);
+    if (run.pause_requested === 2) {
+      db.prepare(`UPDATE workflow_runs SET status = 'CANCELLED', pause_requested = 0, wait_reason = NULL, completed_at = ?, ${RELEASE_LEASE} WHERE id = ?`)
+        .run(now, ctx.runId);
+      appendEvent(db, leaseEvent(ctx, 'RUN_CANCELLED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: { atBoundary: true }, now }));
+      return;
+    }
     db.prepare(`UPDATE workflow_runs SET status = 'PAUSED', pause_requested = 0, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`).run(ctx.runId);
     appendEvent(db, leaseEvent(ctx, 'RUN_PAUSED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: {}, now }));
   });
@@ -1320,4 +1327,222 @@ export function takeChaosFlag(db: DB, at: { point: ChaosPoint; raidIndex: number
 /** Typed JSON column parse for read models. */
 export function parseJson<T>(s: string | null): T | null {
   return s === null ? null : (JSON.parse(s) as T);
+}
+
+// ---------------------------------------------------------------------------
+// Operator commands (§8.2), API process. Never hold a lease: they only change rows no worker is writing, or set
+// pause_requested for the worker to honour at the next step boundary.
+// ---------------------------------------------------------------------------
+
+export class RunNotFound extends Error {
+  override readonly name = 'RunNotFound';
+}
+export class InvalidState extends Error {
+  override readonly name = 'InvalidState';
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+const TERMINAL_STATUSES: readonly RunStatus[] = ['COMPLETED', 'FAILED', 'ABORTED_GUARDRAIL', 'CANCELLED'];
+
+function runOrThrow(db: DB, runId: string): RunRow {
+  const run = getRun(db, runId);
+  if (!run) throw new RunNotFound(`run "${runId}" not found`);
+  return run;
+}
+
+/** Pause: pause_requested = 1 (the worker pauses at the next step boundary). */
+export function requestPause(db: DB, runId: string): RunRow {
+  return withImmediateTx(db, () => {
+    const run = runOrThrow(db, runId);
+    if (!['PENDING', 'RUNNING', 'WAITING'].includes(run.status)) {
+      throw new InvalidState('INVALID_STATE', `run ${runId} is ${run.status}; only PENDING/RUNNING/WAITING runs can pause`);
+    }
+    db.prepare(`UPDATE workflow_runs SET pause_requested = 1 WHERE id = ? AND pause_requested = 0`).run(runId);
+    return getRun(db, runId)!;
+  });
+}
+
+/** Resume: PAUSED → PENDING (claimable now); a not-yet-honoured pause request is withdrawn. */
+export function resumeRun(db: DB, runId: string, now: number = Date.now()): RunRow {
+  return withImmediateTx(db, () => {
+    const run = runOrThrow(db, runId);
+    if (run.status === 'PAUSED') {
+      db.prepare(`UPDATE workflow_runs SET status = 'PENDING', pause_requested = 0, next_wake_at = 0, ${RELEASE_LEASE} WHERE id = ?`).run(runId);
+      appendEvent(db, { runId, type: 'RUN_RESUMED', raidIndex: run.raid_index, payload: { fromStatus: 'PAUSED', by: 'OPERATOR' }, now });
+    } else if (run.pause_requested === 1) {
+      db.prepare(`UPDATE workflow_runs SET pause_requested = 0 WHERE id = ?`).run(runId);
+    } else {
+      throw new InvalidState('INVALID_STATE', `run ${runId} is ${run.status}; nothing to resume`);
+    }
+    return getRun(db, runId)!;
+  });
+}
+
+/**
+ * Cancel: PENDING / PAUSED / WAITING(DELAY) → CANCELLED now. RUNNING and WAITING(NETWORK) hold a live worker lease,
+ * so they get pause_requested = 2 and are CANCELLED by the worker at the next step boundary.
+ */
+export function cancelRun(db: DB, runId: string, now: number = Date.now()): RunRow {
+  return withImmediateTx(db, () => {
+    const run = runOrThrow(db, runId);
+    if (TERMINAL_STATUSES.includes(run.status)) throw new InvalidState('INVALID_STATE', `run ${runId} is already ${run.status}`);
+    const live = run.status === 'RUNNING' || (run.status === 'WAITING' && run.wait_reason === 'NETWORK');
+    if (live) {
+      db.prepare(`UPDATE workflow_runs SET pause_requested = 2 WHERE id = ?`).run(runId);
+    } else {
+      db.prepare(
+        `UPDATE workflow_runs SET status = 'CANCELLED', pause_requested = 0, wait_reason = NULL, completed_at = ?, ${RELEASE_LEASE}
+          WHERE id = ?`,
+      ).run(now, runId);
+      appendEvent(db, { runId, type: 'RUN_CANCELLED', raidIndex: run.raid_index, payload: { fromStatus: run.status }, now });
+    }
+    return getRun(db, runId)!;
+  });
+}
+
+/**
+ * Resolve a NEEDS_ATTENTION step (§8.2). MARK_APPLIED: its open intents become APPLIED (the replay path reuses them).
+ * RETRY_SAME_KEY: its open intents go back to INTENT (re-sent with the same Idempotency-Key; the game dedupes).
+ * The run goes back to PENDING; OPERATOR_RESOLVED.
+ */
+export function resolveStep(db: DB, runId: string, stepId: string, decision: 'MARK_APPLIED' | 'RETRY_SAME_KEY', now: number = Date.now()): RunRow {
+  return withImmediateTx(db, () => {
+    const run = runOrThrow(db, runId);
+    const step = db.prepare(`SELECT * FROM step_executions WHERE id = ? AND run_id = ?`).get(stepId, runId) as StepRow | undefined;
+    if (!step) throw new RunNotFound(`step "${stepId}" not found in run ${runId}`);
+    if (run.status !== 'NEEDS_ATTENTION' || step.status !== 'NEEDS_ATTENTION') {
+      throw new InvalidState('INVALID_STATE', `run ${runId} / step ${stepId} is not NEEDS_ATTENTION`);
+    }
+    const open = db
+      .prepare(`SELECT intent_key FROM action_intents WHERE step_id = ? AND status IN ('INTENT','AMBIGUOUS')`)
+      .pluck()
+      .all(stepId) as string[];
+    if (decision === 'MARK_APPLIED') {
+      db.prepare(`UPDATE action_intents SET status = 'APPLIED', resolved_at = ? WHERE step_id = ? AND status IN ('INTENT','AMBIGUOUS')`).run(now, stepId);
+    } else {
+      db.prepare(`UPDATE action_intents SET status = 'INTENT', verdict_source = NULL, resolved_at = NULL WHERE step_id = ? AND status = 'AMBIGUOUS'`).run(stepId);
+    }
+    db.prepare(
+      `UPDATE workflow_runs SET status = 'PENDING', error_message = NULL, pause_requested = 0, next_wake_at = 0, ${RELEASE_LEASE}
+        WHERE id = ?`,
+    ).run(runId);
+    appendEvent(db, {
+      runId, type: 'OPERATOR_RESOLVED', raidIndex: step.raid_index, nodeId: step.node_id,
+      payload: { stepId, stepKey: step.step_key, decision, intents: open }, now,
+    });
+    return getRun(db, runId)!;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Schedules (§8.1 CRUD; the 1 s tick is A-16's scheduler.ts)
+// ---------------------------------------------------------------------------
+
+export interface ScheduleRow {
+  id: string;
+  workflow_id: string;
+  cron_expr: string;
+  enabled: 0 | 1;
+  next_run_at: number;
+  last_fired_at: number | null;
+  created_at: number;
+}
+
+export function listSchedules(db: DB, workflowId?: string): ScheduleRow[] {
+  return (workflowId
+    ? db.prepare(`SELECT * FROM schedules WHERE workflow_id = ? ORDER BY created_at`).all(workflowId)
+    : db.prepare(`SELECT * FROM schedules ORDER BY created_at`).all()) as ScheduleRow[];
+}
+
+export function createSchedule(db: DB, s: { workflowId: string; cronExpr: string; nextRunAt: number }, now: number = Date.now()): ScheduleRow {
+  return withImmediateTx(db, () => {
+    if (!getWorkflow(db, s.workflowId)) throw new WorkflowNotFound(`workflow "${s.workflowId}" not found`);
+    const id = `sch_${nanoid(8)}`;
+    db.prepare(`INSERT INTO schedules (id, workflow_id, cron_expr, enabled, next_run_at, created_at) VALUES (?, ?, ?, 1, ?, ?)`)
+      .run(id, s.workflowId, s.cronExpr, s.nextRunAt, now);
+    return db.prepare(`SELECT * FROM schedules WHERE id = ?`).get(id) as ScheduleRow;
+  });
+}
+
+/** Enable / disable; re-enabling recomputes next_run_at (passed in by the caller from croner). */
+export function setScheduleEnabled(db: DB, id: string, enabled: boolean, nextRunAt?: number): ScheduleRow | undefined {
+  return withImmediateTx(db, () => {
+    const changed = db
+      .prepare(`UPDATE schedules SET enabled = ?, next_run_at = COALESCE(?, next_run_at) WHERE id = ?`)
+      .run(enabled ? 1 : 0, nextRunAt ?? null, id).changes;
+    return changed ? (db.prepare(`SELECT * FROM schedules WHERE id = ?`).get(id) as ScheduleRow) : undefined;
+  });
+}
+
+export function deleteSchedule(db: DB, id: string): boolean {
+  return withImmediateTx(db, () => db.prepare(`DELETE FROM schedules WHERE id = ?`).run(id).changes === 1);
+}
+
+// ---------------------------------------------------------------------------
+// Settings, alerts (§8.4)
+// ---------------------------------------------------------------------------
+
+export function getSetting<T>(db: DB, key: string): T | null {
+  const v = db.prepare(`SELECT value_json FROM settings WHERE key = ?`).pluck().get(key) as string | undefined;
+  return v === undefined ? null : (JSON.parse(v) as T);
+}
+
+export function putSetting(db: DB, key: string, value: unknown): void {
+  withImmediateTx(db, () => {
+    if (value === null) db.prepare(`DELETE FROM settings WHERE key = ?`).run(key);
+    else db.prepare(`INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`)
+      .run(key, JSON.stringify(value));
+  });
+}
+
+export function listDeliveries(db: DB, limit = 100): WebhookDeliveryRow[] {
+  return db.prepare(`SELECT * FROM webhook_deliveries ORDER BY id DESC LIMIT ?`).all(limit) as WebhookDeliveryRow[];
+}
+
+/** A TEST alert: its own (system) event + a PENDING delivery, one tx. */
+export function enqueueTestAlert(db: DB, now: number = Date.now()): number {
+  return withImmediateTx(db, () => {
+    const eventId = appendEvent(db, { type: 'WEBHOOK_QUEUED', payload: { test: true }, now });
+    return enqueueAlert(db, {
+      kind: 'TEST', eventId, runId: null, workflowName: null,
+      title: 'RaidLedger test alert', description: 'If you can read this, alerts are wired up.', fields: [],
+    }, null, now);
+  });
+}
+
+/** LOCAL_ONLY → PENDING (after a webhook URL is configured). Returns the number requeued. */
+export function requeueLocalOnly(db: DB): number {
+  return withImmediateTx(db, () =>
+    db.prepare(`UPDATE webhook_deliveries SET status = 'PENDING', next_retry_at = 0 WHERE status = 'LOCAL_ONLY'`).run().changes,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Demo reset (§8.3): wipe run history, keep server_boots (boot count), re-seed the template workflows.
+// ---------------------------------------------------------------------------
+
+export function activeRunCount(db: DB): number {
+  return db.prepare(`SELECT COUNT(*) FROM workflow_runs WHERE status IN ('RUNNING','WAITING')`).pluck().get() as number;
+}
+
+export function resetDemo(
+  db: DB, templates: { id: string; name: string; definition: WorkflowDef; guardrails: Guardrails }[], now: number = Date.now(),
+): string[] {
+  const ids = withImmediateTx(db, () => {
+    for (const t of ['webhook_deliveries', 'execution_events', 'action_intents', 'step_executions', 'raid_iterations',
+      'workflow_runs', 'chaos_flags', 'schedules', 'workflow_versions', 'workflows']) {
+      db.prepare(`DELETE FROM ${t}`).run();
+    }
+    return templates.map((t) => createWorkflow(db, { id: `wf_${t.id}`, name: t.name, draft: t.definition, guardrails: t.guardrails }, now).id);
+  });
+  for (const id of ids) {
+    try {
+      publishWorkflow(db, id, now);
+    } catch {
+      /* an invalid template stays a draft */
+    }
+  }
+  return ids;
 }
