@@ -1,0 +1,31 @@
+name: Bug report
+description: A run did something it should not have, or the Studio misbehaved.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Start from `npm run demo:fresh` if you can.
+      placeholder: |
+        1. npm run demo:fresh
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Run evidence
+      description: The run id, the recovery report or the relevant execution events from the Runs page.
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: OS, Node version (node -v), npm run demo or npm start

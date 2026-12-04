@@ -8,6 +8,7 @@ data/
 *.log
 .env
 .env.*
+!.env.example
 # impeccable runtime captures (working material, not shipped)
 **/.impeccable/review/
 **/.impeccable/mocks/
@@ -17,6 +18,7 @@ data/
 
 # local AI agent config
 CLAUDE.md
+AGENTS.md
 .claude/
 
 # local agent / design tooling (kept on disk, not part of the product)
