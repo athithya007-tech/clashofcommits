@@ -38,7 +38,7 @@
     "dev:api": "tsx server/src/api.ts",
     "dev:web": "npm run dev -w web",
     "worker": "tsx server/src/worker.ts",
-    "test": "npm test -w server -w mock",
+    "test": "npm test -w server -w mock -w web",
     "typecheck": "tsc -p server/tsconfig.json && tsc -p mock/tsconfig.json && tsc -p web/tsconfig.json",
     "reset": "tsx scripts/reset.ts",
     "verify": "tsx scripts/verify.ts",
