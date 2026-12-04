@@ -1,225 +1,128 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 480" width="1280" height="480" role="img" aria-labelledby="t d">
-  <title id="t">RaidLedger — Raid Day: 10 raids queued, raid 4 recovered</title>
-  <desc id="d">A Clash-style raid day scene: a wooden signboard reading RaidLedger, resource bars with zero gems spent, a dead-base loot panel, a Connection Lost popup stamped Auto-Recovered, upgraded walls, and a raid tracker where raids 1 to 3 are complete and raid 4 resumes after an outage. Original fan artwork; not affiliated with Supercell.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="t d">
+  <title id="t">RaidLedger — raids that survive the crash</title>
+  <desc id="d">Raid day at dusk. A path of ten raid shields crosses a village skyline: raids one to three are complete, the path breaks at a lost connection, then reconnects and raid four glows as resumed while raids five to ten wait in the queue.</desc>
   <defs>
     <style>
-      .cc { font-family: 'Arial Black', 'Segoe UI Black', 'Helvetica Neue', Impact, sans-serif; font-weight: 900; }
-      .out { stroke: #1a1410; stroke-linejoin: round; paint-order: stroke; }
-      .ui { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; font-weight: 800; }
+      .display { font-family: 'Arial Black', 'Segoe UI Black', 'Helvetica Neue', Impact, sans-serif; font-weight: 900; }
+      .text { font-family: 'Segoe UI', 'Helvetica Neue', Inter, Arial, sans-serif; }
+      .ink { stroke: #160f2b; stroke-linejoin: round; paint-order: stroke; }
     </style>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2f9be0"/>
-      <stop offset="0.55" stop-color="#7fd0fb"/>
-      <stop offset="0.78" stop-color="#c9ecff"/>
-      <stop offset="1" stop-color="#ffe7a8"/>
+      <stop offset="0" stop-color="#141a3a"/>
+      <stop offset="0.55" stop-color="#2c2457"/>
+      <stop offset="0.85" stop-color="#5b3a6e"/>
+      <stop offset="1" stop-color="#b8665a"/>
     </linearGradient>
-    <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#8ed14a"/><stop offset="1" stop-color="#4f9a22"/>
+    <radialGradient id="dusk" cx="0.7" cy="0.95" r="0.55">
+      <stop offset="0" stop-color="#ffb35c" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#ff7a59" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#ff7a59" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4b0"/>
+      <stop offset="0.45" stop-color="#ffd23f"/>
+      <stop offset="1" stop-color="#e8940c"/>
     </linearGradient>
-    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#76c03c"/><stop offset="1" stop-color="#5aa62a"/>
+    <linearGradient id="queued" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3370"/>
+      <stop offset="1" stop-color="#231d4a"/>
     </linearGradient>
-    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#b8763a"/><stop offset="1" stop-color="#8a5223"/>
-    </linearGradient>
-    <linearGradient id="woodDark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#7b4719"/><stop offset="1" stop-color="#5a3210"/>
-    </linearGradient>
-    <linearGradient id="parch" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff4d6"/><stop offset="1" stop-color="#ecd49a"/>
-    </linearGradient>
-    <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ef4b3c"/><stop offset="1" stop-color="#b3241b"/>
-    </linearGradient>
-    <linearGradient id="goldTxt" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff3a0"/><stop offset="0.55" stop-color="#ffd23f"/><stop offset="1" stop-color="#f0a40c"/>
-    </linearGradient>
-    <linearGradient id="coin" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffe65c"/><stop offset="1" stop-color="#f2a90f"/>
-    </linearGradient>
-    <linearGradient id="elixir" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ff8cf5"/><stop offset="1" stop-color="#b11ec6"/>
-    </linearGradient>
-    <linearGradient id="dark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#6b4a85"/><stop offset="1" stop-color="#24132f"/>
-    </linearGradient>
-    <linearGradient id="gem" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#8ff59c"/><stop offset="1" stop-color="#1fae4a"/>
-    </linearGradient>
-    <linearGradient id="btnGreen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#b6ef4c"/><stop offset="1" stop-color="#5ea814"/>
-    </linearGradient>
-    <linearGradient id="btnGrey" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#d9dde2"/><stop offset="1" stop-color="#9aa2ab"/>
-    </linearGradient>
-    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#c3c9cf"/><stop offset="1" stop-color="#8a939c"/>
-    </linearGradient>
-    <linearGradient id="goldWall" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffe066"/><stop offset="1" stop-color="#d68a0a"/>
-    </linearGradient>
-    <linearGradient id="hud" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a3f47" stop-opacity=".92"/><stop offset="1" stop-color="#1c1f24" stop-opacity=".92"/>
-    </linearGradient>
-    <filter id="drop" x="-10%" y="-10%" width="130%" height="140%">
-      <feDropShadow dx="0" dy="5" stdDeviation="0" flood-color="#1a1410" flood-opacity=".45"/>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="0" flood-color="#0b0820" flood-opacity="0.55"/>
     </filter>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0b2a44" flood-opacity=".35"/>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="7"/>
     </filter>
-    <g id="wallStone">
-      <rect x="0" y="8" width="44" height="30" rx="5" fill="#6b737b" stroke="#2b2f33" stroke-width="2.5"/>
-      <rect x="0" y="0" width="44" height="30" rx="5" fill="url(#stone)" stroke="#2b2f33" stroke-width="2.5"/>
-      <path d="M6 6h14M26 6h12" stroke="#e6eaee" stroke-width="3" stroke-linecap="round"/>
-    </g>
-    <g id="wallGold">
-      <rect x="0" y="8" width="44" height="30" rx="5" fill="#a0650a" stroke="#3b2306" stroke-width="2.5"/>
-      <rect x="0" y="0" width="44" height="30" rx="5" fill="url(#goldWall)" stroke="#3b2306" stroke-width="2.5"/>
-      <path d="M6 6h14M26 6h12" stroke="#fff6c2" stroke-width="3" stroke-linecap="round"/>
-    </g>
+    <!-- heater shield, centred on 0,0, ~36 x 42 -->
+    <path id="shield" d="M0-21L18-14V-1C18 11 9 18 0 21C-9 18-18 11-18-1V-14Z"/>
   </defs>
 
-  <!-- scenery -->
-  <rect width="1280" height="480" fill="url(#sky)"/>
-  <circle cx="770" cy="300" r="190" fill="#fff3c4" opacity=".35"/>
-  <g fill="#ffffff" filter="url(#soft)">
-    <g opacity=".95"><circle cx="700" cy="70" r="26"/><circle cx="730" cy="58" r="32"/><circle cx="765" cy="70" r="24"/><rect x="676" y="70" width="112" height="22" rx="11"/></g>
-    <g opacity=".85"><circle cx="560" cy="300" r="18"/><circle cx="584" cy="290" r="24"/><circle cx="610" cy="302" r="16"/><rect x="544" y="300" width="80" height="16" rx="8"/></g>
-    <g opacity=".9"><circle cx="1210" cy="360" r="20"/><circle cx="1236" cy="350" r="26"/><circle cx="1262" cy="362" r="18"/></g>
-  </g>
-  <path d="M0 330C120 286 220 300 330 318S560 280 690 302 930 270 1060 296 1220 284 1280 292V480H0z" fill="url(#hill)"/>
-  <path d="M0 362C200 344 420 352 640 348S1060 340 1280 356V480H0z" fill="url(#grass)"/>
-  <g stroke="#3f8518" stroke-width="3" stroke-linecap="round" fill="none">
-    <path d="M90 470l4-12 4 12M210 452l4-10 4 10M1190 470l4-12 4 12M1100 470l3-9 3 9M40 420l3-9 3 9"/>
-  </g>
-
-  <!-- walls: left upgraded to gold (wall dump) -->
-  <g transform="translate(0 338)">
-    <use href="#wallGold" x="-6"/><use href="#wallGold" x="40"/><use href="#wallGold" x="86"/><use href="#wallGold" x="132"/>
-    <use href="#wallGold" x="178"/><use href="#wallGold" x="224"/>
-    <use href="#wallStone" x="270"/>
-  </g>
-  <g transform="translate(160 402)">
-    <rect x="-80" y="-14" width="160" height="26" rx="13" fill="#1c1f24" opacity=".85"/>
-    <text x="0" y="5" text-anchor="middle" class="ui" font-size="13" fill="#ffe066">+6 WALLS UPGRADED</text>
+  <!-- sky -->
+  <rect width="1280" height="400" fill="url(#sky)"/>
+  <rect width="1280" height="400" fill="url(#dusk)"/>
+  <g fill="#fff7e0">
+    <circle cx="640" cy="44" r="1.3" opacity=".7"/>
+    <circle cx="760" cy="92" r="1" opacity=".5"/>
+    <circle cx="905" cy="38" r="1.5" opacity=".8"><animate attributeName="opacity" values=".8;.2;.8" dur="4s" repeatCount="indefinite"/></circle>
+    <circle cx="1040" cy="74" r="1.1" opacity=".55"/>
+    <circle cx="1175" cy="40" r="1.4" opacity=".7"><animate attributeName="opacity" values=".2;.8;.2" dur="5s" repeatCount="indefinite"/></circle>
+    <circle cx="1235" cy="110" r="1" opacity=".45"/>
+    <circle cx="560" cy="120" r="1" opacity=".4"/>
+    <circle cx="1110" cy="130" r="1" opacity=".35"/>
   </g>
 
-  <!-- top ribbon -->
-  <g transform="translate(100 20)" filter="url(#drop)">
-    <path d="M-22 10h40v34h-40l12-17z" fill="#8f1a13" stroke="#1a1410" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M462 10h40l-12 17 12 17h-40z" fill="#8f1a13" stroke="#1a1410" stroke-width="3" stroke-linejoin="round"/>
-    <rect x="0" y="0" width="480" height="48" rx="8" fill="url(#ribbon)" stroke="#1a1410" stroke-width="3.5"/>
-    <rect x="6" y="5" width="468" height="8" rx="4" fill="#ffffff" opacity=".22"/>
-    <text x="240" y="34" text-anchor="middle" class="cc out" font-size="23" fill="#ffffff" stroke-width="5" letter-spacing="1.5">⚔ RAID DAY · 10 RAIDS QUEUED</text>
+  <!-- village skyline (original silhouettes) -->
+  <g fill="#1d1638">
+    <path d="M560 400V352h24v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h22v-10h14v10h50V400z"/>
+    <path d="M690 352V300h-8l22-30 22 30h-8v52z"/>
+    <path d="M1010 352V292h-10l26-36 26 36h-10v60z"/>
+    <path d="M1150 352V318h-6l16-22 16 22h-6v34z"/>
+    <rect x="860" y="322" width="64" height="30" rx="3"/>
+    <path d="M852 324l40-26 40 26z"/>
+  </g>
+  <path d="M0 400V366C260 354 520 362 760 360S1120 352 1280 358V400z" fill="#120d26"/>
+
+  <!-- ===== title block ===== -->
+  <g transform="translate(72 0)">
+    <g transform="translate(0 104)">
+      <path d="M0 -5H34" stroke="#ffd23f" stroke-width="3" stroke-linecap="round"/>
+      <text x="46" y="0" class="text" font-size="15" font-weight="800" letter-spacing="5" fill="#ffd23f">RAID DAY</text>
+    </g>
+    <text x="-4" y="190" class="display ink" font-size="80" fill="url(#gold)" stroke-width="11" filter="url(#lift)" letter-spacing="0.5">RaidLedger</text>
+    <text x="0" y="240" class="text" font-size="30" font-weight="800" fill="#ffffff">Raids that survive the crash.</text>
+    <text x="0" y="278" class="text" font-size="17" font-weight="500" fill="#c9c2e8">Build the raid loop visually. Pull the plug mid-raid.</text>
+    <text x="0" y="302" class="text" font-size="17" font-weight="500" fill="#c9c2e8">It resumes where it stopped, with no repeats and no gems spent.</text>
   </g>
 
-  <!-- wooden signboard -->
-  <g transform="translate(60 92)">
-    <rect x="60" y="160" width="26" height="110" rx="4" fill="url(#woodDark)" stroke="#1a1410" stroke-width="3"/>
-    <rect x="474" y="160" width="26" height="110" rx="4" fill="url(#woodDark)" stroke="#1a1410" stroke-width="3"/>
-    <g filter="url(#drop)">
-      <rect x="0" y="0" width="560" height="176" rx="18" fill="url(#wood)" stroke="#1a1410" stroke-width="4"/>
-      <path d="M14 58H546M14 116H546" stroke="#6e3d14" stroke-width="3" opacity=".6"/>
-      <rect x="10" y="8" width="540" height="10" rx="5" fill="#ffffff" opacity=".18"/>
-      <g fill="#4a2a0e"><circle cx="24" cy="24" r="5"/><circle cx="536" cy="24" r="5"/><circle cx="24" cy="152" r="5"/><circle cx="536" cy="152" r="5"/></g>
-    </g>
-    <text x="280" y="98" text-anchor="middle" class="cc out" font-size="72" fill="url(#goldTxt)" stroke-width="10" letter-spacing="1">RAIDLEDGER</text>
-    <g transform="translate(70 118)">
-      <rect x="0" y="0" width="420" height="40" rx="10" fill="url(#parch)" stroke="#1a1410" stroke-width="3"/>
-      <text x="210" y="27" text-anchor="middle" class="ui" font-size="17" fill="#5a3210" letter-spacing="1.2">THE UNBREAKABLE RAID ENGINE</text>
-    </g>
+  <!-- ===== the raid path ===== -->
+  <!-- completed: raids 1–3 -->
+  <path d="M620 322Q690 316 742 302" fill="none" stroke="#ffd23f" stroke-width="5" stroke-linecap="round"/>
+  <!-- break at the lost connection -->
+  <path d="M742 302L762 296M794 287L812 281" stroke="#ffd23f" stroke-width="5" stroke-linecap="round"/>
+  <path d="M782 278l-10 14h8l-6 14 14-18h-8l6-10z" fill="#ff6b5b" stroke="#160f2b" stroke-width="2" stroke-linejoin="round"/>
+  <!-- the stitch that reconnects it -->
+  <path d="M758 292Q778 262 800 280" fill="none" stroke="#ffe680" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round" opacity=".9"/>
+  <text x="778" y="334" text-anchor="middle" class="text" font-size="11" font-weight="800" letter-spacing="1.5" fill="#ff8b7a">CONNECTION LOST</text>
+  <!-- queued: raids 4–10, flowing -->
+  <path d="M812 280Q1000 210 1190 186" fill="none" stroke="#8f86c9" stroke-opacity=".55" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round">
+    <animate attributeName="stroke-dashoffset" values="24;0" dur="1.4s" repeatCount="indefinite"/>
+  </path>
+
+  <!-- raids 1–3: complete -->
+  <g fill="url(#gold)" stroke="#160f2b" stroke-width="3" stroke-linejoin="round">
+    <use href="#shield" transform="translate(620 322) scale(.8)"/>
+    <use href="#shield" transform="translate(685 314) scale(.8)"/>
+    <use href="#shield" transform="translate(742 302) scale(.8)"/>
+  </g>
+  <g fill="none" stroke="#160f2b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M613 322l5 5 9-10"/><path d="M678 314l5 5 9-10"/><path d="M735 302l5 5 9-10"/>
   </g>
 
-  <!-- loot panel -->
-  <g transform="translate(672 96)" filter="url(#drop)">
-    <rect x="0" y="0" width="224" height="200" rx="16" fill="url(#hud)" stroke="#1a1410" stroke-width="3"/>
-    <text x="112" y="30" text-anchor="middle" class="cc out" font-size="16" fill="#ffffff" stroke-width="4" letter-spacing="1">AVAILABLE LOOT</text>
-    <circle cx="34" cy="62" r="14" fill="url(#coin)" stroke="#1a1410" stroke-width="2.5"/>
-    <path d="M34 92c-9 12-13 18-13 24a13 13 0 0 0 26 0c0-6-4-12-13-24z" fill="url(#elixir)" stroke="#1a1410" stroke-width="2.5"/>
-    <g class="cc out" font-size="22" stroke-width="5">
-      <text x="60" y="70" fill="#ffe066">412 000</text>
-      <text x="60" y="120" fill="#ff8cf5">388 000</text>
-    </g>
-    <rect x="16" y="140" width="192" height="44" rx="12" fill="url(#btnGreen)" stroke="#1a1410" stroke-width="3"/>
-    <rect x="22" y="144" width="180" height="10" rx="5" fill="#ffffff" opacity=".3"/>
-    <text x="112" y="170" text-anchor="middle" class="cc out" font-size="15" fill="#ffffff" stroke-width="4">DEAD BASE ≥ 800K ✓</text>
+  <!-- raid 4: resumed (focal point) -->
+  <g transform="translate(812 280)">
+    <circle r="38" fill="#ffd23f" opacity=".45" filter="url(#glow)">
+      <animate attributeName="opacity" values=".25;.6;.25" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+    <use href="#shield" transform="scale(1.35)" fill="url(#gold)" stroke="#160f2b" stroke-width="2.6" stroke-linejoin="round"/>
+    <text y="10" text-anchor="middle" class="display ink" font-size="26" fill="#ffffff" stroke-width="5">4</text>
+  </g>
+  <g transform="translate(812 222)">
+    <rect x="-70" y="-16" width="140" height="30" rx="15" fill="#160f2b" stroke="#ffd23f" stroke-width="1.5"/>
+    <text y="4" text-anchor="middle" class="text" font-size="12.5" font-weight="800" letter-spacing="1.5" fill="#ffd23f">RAID 4 RESUMED</text>
+    <path d="M0 14v10" stroke="#ffd23f" stroke-width="1.5"/>
   </g>
 
-  <!-- HUD resource bars -->
-  <g transform="translate(930 22)" class="cc">
-    <g>
-      <rect x="18" y="4" width="292" height="34" rx="17" fill="url(#hud)" stroke="#1a1410" stroke-width="3"/>
-      <rect x="40" y="10" width="200" height="22" rx="11" fill="url(#coin)" opacity=".85"/>
-      <circle cx="20" cy="21" r="20" fill="url(#coin)" stroke="#1a1410" stroke-width="3"/>
-      <circle cx="20" cy="21" r="11" fill="none" stroke="#c07a08" stroke-width="3"/>
-      <text x="296" y="29" text-anchor="end" class="out" font-size="18" fill="#ffffff" stroke-width="4">1 624 000</text>
-    </g>
-    <g transform="translate(0 48)">
-      <rect x="18" y="4" width="292" height="34" rx="17" fill="url(#hud)" stroke="#1a1410" stroke-width="3"/>
-      <rect x="40" y="10" width="170" height="22" rx="11" fill="url(#elixir)" opacity=".85"/>
-      <path d="M20 0c-12 16-17 24-17 31a17 17 0 0 0 34 0c0-7-5-15-17-31z" fill="url(#elixir)" stroke="#1a1410" stroke-width="3"/>
-      <text x="296" y="29" text-anchor="end" class="out" font-size="18" fill="#ffffff" stroke-width="4">1 338 000</text>
-    </g>
-    <g transform="translate(0 96)">
-      <rect x="18" y="4" width="292" height="34" rx="17" fill="url(#hud)" stroke="#1a1410" stroke-width="3"/>
-      <rect x="40" y="10" width="110" height="22" rx="11" fill="url(#dark)"/>
-      <path d="M20 0c-12 16-17 24-17 31a17 17 0 0 0 34 0c0-7-5-15-17-31z" fill="url(#dark)" stroke="#1a1410" stroke-width="3"/>
-      <text x="296" y="29" text-anchor="end" class="out" font-size="18" fill="#ffffff" stroke-width="4">16 100</text>
-    </g>
-    <g transform="translate(0 144)">
-      <rect x="18" y="4" width="292" height="34" rx="17" fill="url(#hud)" stroke="#1a1410" stroke-width="3"/>
-      <path d="M20 2l17 13-17 26L3 15z" fill="url(#gem)" stroke="#1a1410" stroke-width="3" stroke-linejoin="round"/>
-      <g transform="translate(52 10)">
-        <rect x="0" y="8" width="16" height="13" rx="3" fill="#ffd23f" stroke="#1a1410" stroke-width="2"/>
-        <path d="M3 9V5a5 5 0 0 1 10 0v4" fill="none" stroke="#1a1410" stroke-width="2.5"/>
-      </g>
-      <text x="78" y="29" class="out" font-size="15" fill="#8ff59c" stroke-width="4">LOCKED</text>
-      <text x="296" y="29" text-anchor="end" class="out" font-size="18" fill="#ffffff" stroke-width="4">0 SPENT</text>
-    </g>
+  <!-- raids 5–10: queued -->
+  <g fill="url(#queued)" stroke="#8f86c9" stroke-width="2.2" stroke-linejoin="round">
+    <use href="#shield" transform="translate(875 258) scale(.72)"/>
+    <use href="#shield" transform="translate(937 238) scale(.72)"/>
+    <use href="#shield" transform="translate(1000 222) scale(.72)"/>
+    <use href="#shield" transform="translate(1063 207) scale(.72)"/>
+    <use href="#shield" transform="translate(1127 195) scale(.72)"/>
+    <use href="#shield" transform="translate(1190 186) scale(.72)"/>
   </g>
-
-  <!-- connection lost popup, auto-recovered -->
-  <g transform="translate(948 222) rotate(-3)" filter="url(#drop)">
-    <rect x="0" y="0" width="290" height="104" rx="14" fill="url(#parch)" stroke="#1a1410" stroke-width="3.5"/>
-    <path d="M14 0h262a14 14 0 0 1 14 14v20H0V14A14 14 0 0 1 14 0z" fill="url(#ribbon)" stroke="#1a1410" stroke-width="3.5"/>
-    <text x="145" y="24" text-anchor="middle" class="cc out" font-size="16" fill="#ffffff" stroke-width="4">CONNECTION LOST!</text>
-    <text x="145" y="56" text-anchor="middle" class="ui" font-size="13" fill="#5a3210">Raid 4 · Wi-Fi drop + engine restart</text>
-    <g transform="translate(145 82) rotate(-6)">
-      <rect x="-94" y="-16" width="188" height="30" rx="6" fill="#ffffff" fill-opacity=".4" stroke="#2f9e2f" stroke-width="3.5"/>
-      <text x="0" y="6" text-anchor="middle" class="cc" font-size="16" fill="#2f9e2f" letter-spacing="1">AUTO-RECOVERED</text>
-    </g>
-  </g>
-
-  <!-- raid tracker -->
-  <g transform="translate(360 384)">
-    <rect x="-24" y="0" width="640" height="82" rx="18" fill="url(#hud)" stroke="#1a1410" stroke-width="3"/>
-    <text x="-6" y="22" class="cc out" font-size="12" fill="#ffffff" stroke-width="3.5" letter-spacing="1">RAIDS</text>
-    <g class="cc" font-size="18" text-anchor="middle">
-      <g transform="translate(40 48)"><circle r="22" fill="url(#btnGreen)" stroke="#1a1410" stroke-width="3"/><text y="7" class="out" fill="#fff" stroke-width="4">✓</text></g>
-      <g transform="translate(98 48)"><circle r="22" fill="url(#btnGreen)" stroke="#1a1410" stroke-width="3"/><text y="7" class="out" fill="#fff" stroke-width="4">✓</text></g>
-      <g transform="translate(156 48)"><circle r="22" fill="url(#btnGreen)" stroke="#1a1410" stroke-width="3"/><text y="7" class="out" fill="#fff" stroke-width="4">✓</text></g>
-      <g transform="translate(218 48)">
-        <circle r="30" fill="none" stroke="#ffd23f" stroke-width="4">
-          <animate attributeName="r" values="24;32;24" dur="1.8s" repeatCount="indefinite"/>
-          <animate attributeName="opacity" values=".9;0;.9" dur="1.8s" repeatCount="indefinite"/>
-        </circle>
-        <circle r="25" fill="url(#coin)" stroke="#1a1410" stroke-width="3"/><text y="7" class="out" fill="#fff" stroke-width="4">4</text>
-      </g>
-      <g fill="#ffffff" class="out" stroke-width="4">
-        <g transform="translate(280 48)"><circle r="20" fill="url(#btnGrey)" stroke="#1a1410" stroke-width="3"/><text y="7">5</text></g>
-        <g transform="translate(334 48)"><circle r="20" fill="url(#btnGrey)" stroke="#1a1410" stroke-width="3"/><text y="7">6</text></g>
-        <g transform="translate(388 48)"><circle r="20" fill="url(#btnGrey)" stroke="#1a1410" stroke-width="3"/><text y="7">7</text></g>
-        <g transform="translate(442 48)"><circle r="20" fill="url(#btnGrey)" stroke="#1a1410" stroke-width="3"/><text y="7">8</text></g>
-        <g transform="translate(496 48)"><circle r="20" fill="url(#btnGrey)" stroke="#1a1410" stroke-width="3"/><text y="7">9</text></g>
-        <g transform="translate(550 48)"><circle r="20" fill="url(#btnGrey)" stroke="#1a1410" stroke-width="3"/><text y="7" font-size="15">10</text></g>
-      </g>
-    </g>
-  </g>
-
-  <!-- resume button -->
-  <g transform="translate(1030 392)" filter="url(#drop)">
-    <rect x="0" y="0" width="210" height="66" rx="18" fill="url(#btnGreen)" stroke="#1a1410" stroke-width="4"/>
-    <rect x="8" y="6" width="194" height="16" rx="8" fill="#ffffff" opacity=".32"/>
-    <text x="105" y="45" text-anchor="middle" class="cc out" font-size="26" fill="#ffffff" stroke-width="6" letter-spacing="1">RESUME ▶</text>
+  <g class="display" font-size="13" text-anchor="middle" fill="#c9c2e8">
+    <text x="875" y="263">5</text><text x="937" y="243">6</text><text x="1000" y="227">7</text>
+    <text x="1063" y="212">8</text><text x="1127" y="200">9</text><text x="1190" y="191" font-size="11">10</text>
   </g>
 </svg>
