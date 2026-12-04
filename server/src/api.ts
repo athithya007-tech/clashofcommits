@@ -16,9 +16,9 @@ import { computeInvariants, fetchEvidence } from '../../scripts/verify';
 import { validateGraph } from '../../shared/graph';
 import {
   CreateChaosFlagRequest, CreateRunRequest, CreateScheduleRequest, CreateWorkflowRequest, DemoResetRequest, GameChaosState,
-  JudgeRequest, PublishAndQueueRequest, ResolveStepRequest, UpdateAlertSettingsRequest, UpdateScheduleRequest,
+  JudgeRequest, PublishAndQueueRequest, ResolveStepRequest, SandboxTestRequest, UpdateAlertSettingsRequest, UpdateScheduleRequest,
   UpdateWorkflowRequest, ValidateWorkflowRequest, WorkflowTemplate,
-  type ChaosFlag, type Guardrails, type IntentView, type RaidRow, type RecoveryReport, type RunDetail, type RunSummary,
+  type ChaosFlag, type Guardrails, type RedteamRunResponse, type IntentView, type RaidRow, type RecoveryReport, type RunDetail, type RunSummary,
   type Schedule, type StepView, type SystemStatus, type WebhookDelivery, type WorkflowDef, type WorkflowDetail,
   type WorkflowSummary,
 } from '../../shared/types';
@@ -32,6 +32,9 @@ import {
   resolveStep, resumeRun, RunNotFound, setScheduleEnabled, updateWorkflowDraft, WorkflowNotFound,
   type ChaosFlagRow, type RunRow, type ScheduleRow, type WorkflowRow,
 } from './repo';
+import { sampleInput } from './sandbox/quickjs';
+import { REDTEAM, redteamCases } from './sandbox/redteam';
+import { runScriptIsolated } from './sandbox/runner';
 import { createSseHub, type SseHub } from './sse';
 import { createSupervisor, type Supervisor } from './supervisor';
 
@@ -549,12 +552,23 @@ export function createApi(deps: ApiDeps): Api {
 
   // --- §8.4 Sandbox, alerts, settings -----------------------------------------
 
-  const sandboxPending = (_req: Request, _res: Response) => {
-    throw new HttpError(501, 'NOT_IMPLEMENTED', 'the QuickJS sandbox lands in A-14');
-  };
-  app.post('/api/sandbox/test', sandboxPending);
-  app.get('/api/sandbox/redteam', sandboxPending);
-  app.post('/api/sandbox/redteam/:id', sandboxPending);
+  app.post('/api/sandbox/test', async (req, res) => {
+    const body = parse(SandboxTestRequest, req.body);
+    res.json(await runScriptIsolated(body.code, body.input ?? sampleInput()));
+  });
+  app.get('/api/sandbox/redteam', (_req, res) => {
+    res.json(redteamCases());
+  });
+  app.post('/api/sandbox/redteam/:id', async (req, res) => {
+    const spec = REDTEAM.find((c) => c.id === p(req, 'id'));
+    if (!spec) throw new HttpError(404, 'NOT_FOUND', `red-team case "${p(req, 'id')}" not found`);
+    const workerPidBefore = supervisor.status().pid;
+    const result = await runScriptIsolated(spec.code, sampleInput());
+    const workerPidAfter = supervisor.status().pid;
+    const pass = spec.check(result) && workerPidBefore === workerPidAfter;
+    const out: RedteamRunResponse = { id: spec.id, expected: spec.expected, result, pass, workerPidBefore, workerPidAfter };
+    res.json(out);
+  });
 
   app.get('/api/alerts', (_req, res) => {
     const out: WebhookDelivery[] = listDeliveries(db, 100).map((d) => ({

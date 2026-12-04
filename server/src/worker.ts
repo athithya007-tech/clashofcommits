@@ -21,6 +21,7 @@ import { createNodeHandlers, type EngineExec } from './engine/nodes';
 import { processClaimedRun, type WalkerDeps, type WalkOutcome } from './engine/walker';
 import { claimRun, getRun, heartbeat, registerWorker, touchWorker, type Claim, type WorkerIdent } from './repo';
 import { observe } from './vision/observe';
+import { runScript } from './sandbox/quickjs';
 
 export interface WorkerConfig {
   leaseTtlMs: number;
@@ -93,7 +94,7 @@ export function engineDeps(
   const ensure = screenFsm({ reloadMs: cfg.pace.reloadMs });
   return {
     db,
-    handlers: createNodeHandlers({ db, battleTimeoutMs: cfg.pace.battleMs + 10_000 }),
+    handlers: createNodeHandlers({ db, battleTimeoutMs: cfg.pace.battleMs + 10_000, runScript }),
     makeExec: ({ claim: c, node, step, cur, g }) => new ActionExecutor({
       db, claim: c, step, nodeKind: node.config.kind, g, getCtx: () => cur.ctx, adapter, observer: observe,
       now: Date.now, sleep, ensure, rateLimiter: limiter, storeFrame,

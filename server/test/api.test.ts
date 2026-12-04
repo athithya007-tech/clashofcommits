@@ -279,9 +279,15 @@ describe('§8.3 game proxy, system, worker, chaos, judge, reset', () => {
 });
 
 describe('§8.4 sandbox, alerts, settings', () => {
-  it('sandbox endpoints answer 501 until A-14', async () => {
-    expect((await call('POST', '/api/sandbox/test', { code: '1' })).status).toBe(501);
-  });
+  it('sandbox: test runs in a child process; red team lists S1–S11 and runs one', async () => {
+    const r = await call('POST', '/api/sandbox/test', { code: "return {verdict:'yes', reason: String(input.raidIndex)}" });
+    expect(r.body).toMatchObject({ ok: true, verdict: 'yes', reason: '1' });
+    expect((await call('POST', '/api/sandbox/test', { code: '' })).status).toBe(400);
+    expect((await call('GET', '/api/sandbox/redteam')).body.map((c: { id: string }) => c.id)).toEqual(
+      ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11']);
+    expect((await call('POST', '/api/sandbox/redteam/S11')).body).toMatchObject({ id: 'S11', pass: true, result: { verdict: 'no' } });
+    expect((await call('POST', '/api/sandbox/redteam/S99')).status).toBe(404);
+  }, 20_000);
 
   it('SEC-9: the webhook URL must be a Discord webhook and is returned masked', async () => {
     expect((await call('GET', '/api/settings/alerts')).body).toEqual({ configured: false, maskedUrl: null });
