@@ -36,6 +36,7 @@ import {
 import { sampleInput } from './sandbox/quickjs';
 import { REDTEAM, redteamCases } from './sandbox/redteam';
 import { runScriptIsolated } from './sandbox/runner';
+import { createScheduler } from './scheduler';
 import { createSseHub, type SseHub } from './sse';
 import { createSupervisor, type Supervisor } from './supervisor';
 
@@ -645,6 +646,7 @@ export async function main(): Promise<void> {
   await api.refreshSystem().catch(() => undefined);
   setInterval(() => void api.refreshSystem().catch(() => undefined), 1000);
   createOutbox({ db }).start();
+  createScheduler({ db }).start();
   const port = Number(process.env.API_PORT ?? 4000);
   const host = process.env.BIND_HOST ?? '127.0.0.1';
   await listen(api.app, port, host);
