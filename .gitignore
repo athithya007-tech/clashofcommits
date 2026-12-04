@@ -26,3 +26,7 @@ AGENTS.md
 skills-lock.json
 PRODUCT.md
 **/.impeccable/
+
+# OS junk
+.DS_Store
+Thumbs.db

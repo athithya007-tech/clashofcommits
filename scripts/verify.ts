@@ -41,9 +41,9 @@ if (isDirectRun) {
   verifyRun({ ...(process.argv[2] ? { runId: process.argv[2] } : {}) }).then((r) => {
     if (r.error) console.error(`verify: ${r.error}`);
     else console.log(`run ${r.runId}\n${formatTable(r.results)}\n${r.results.filter((x) => x.pass).length}/${r.results.length} pass`);
-    process.exit(r.code);
+    process.exitCode = r.code;
   }, (e: unknown) => {
     console.error(`verify: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(2);
+    process.exitCode = 2;
   });
 }
