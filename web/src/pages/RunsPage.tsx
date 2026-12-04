@@ -1,53 +1,84 @@
-import type { RunStatus, RunSummary } from '../api';
-import { clock, type Signal } from '../lib/derive';
-import { hrefFor, onLinkClick } from '../router';
+import { useEffect, useState } from 'react';
+import { api, type RunSummary } from '../api';
 import { StatusMark } from '../components/StatusMark';
+import { runStatusToUi } from '../lib/derive';
+import { hrefFor, onLinkClick } from '../router';
 
-const SIG: Record<RunStatus, Signal> = { PENDING: 'pending', RUNNING: 'running', COMPLETED: 'done', FAILED: 'failed', NEEDS_ATTENTION: 'attention' };
-const WORD: Record<RunStatus, string> = { PENDING: 'Queued', RUNNING: 'Running', COMPLETED: 'Completed', FAILED: 'Failed', NEEDS_ATTENTION: 'Needs your decision' };
+export function RunsPage() {
+  const [runs, setRuns] = useState<RunSummary[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-/** Every run, newest first. The list API returns order, status, run id and created time — that is all shown. */
-export function RunsPage({ runs, loading }: { runs: RunSummary[]; loading: boolean }) {
+  useEffect(() => {
+    const ac = new AbortController();
+    api
+      .listRuns(undefined, ac.signal)
+      .then((list) => setRuns(list))
+      .catch((err: unknown) => {
+        if (!ac.signal.aborted) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => ac.abort();
+  }, []);
+
   return (
     <div className="page">
-      <header className="page-head">
-        <h1>Runs</h1>
-        <p>Every order this workflow has received, newest first. Open one to read its ledger.</p>
-      </header>
-      {loading ? (
-        <p className="empty">Loading runs…</p>
-      ) : runs.length === 0 ? (
-        <p className="empty">No runs yet. Use Run order to send the example order, then try to break it in Fault Lab.</p>
-      ) : (
-        <table className="runs-table">
-          <thead>
-            <tr>
-              <th scope="col">Order</th>
-              <th scope="col">Status</th>
-              <th scope="col">Created</th>
-              <th scope="col">Run id</th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((r) => {
-              const href = hrefFor({ name: 'run', runId: r.id });
-              return (
+      <div className="page-head">
+        <h1>Raid Runs</h1>
+        <p>Queued, active, and completed raid sessions with durability and zero-gem proof.</p>
+      </div>
+      {error && <p className="empty-state">{error}</p>}
+      {!error && runs === null && <p className="empty-state">Loading runs…</p>}
+      {runs !== null && runs.length === 0 && (
+        <p className="empty-state">No runs yet. Open Build and press Lock &amp; Queue.</p>
+      )}
+      {runs !== null && runs.length > 0 && (
+        <div className="table-wrap">
+          <table className="runs-table">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Workflow</th>
+                <th>Trigger</th>
+                <th>Status</th>
+                <th>Raids</th>
+                <th>Recoveries</th>
+                <th>Duplicates</th>
+                <th>Gems</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((r) => (
                 <tr key={r.id}>
-                  <td>
-                    <a className="mono run-link" href={href} onClick={(e) => onLinkClick(e, href)}>
-                      {r.triggerKey}
+                  <td className="mono">
+                    <a
+                      className="run-link"
+                      href={hrefFor({ name: 'run', runId: r.id, lens: 'board', stepId: null })}
+                      onClick={(e) => onLinkClick(e, hrefFor({ name: 'run', runId: r.id, lens: 'board', stepId: null }))}
+                    >
+                      {r.id}
                     </a>
                   </td>
                   <td>
-                    <StatusMark signal={SIG[r.status]} word={WORD[r.status]} />
+                    <span>{r.workflowName}</span>{' '}
+                    <span className="mono muted">v{r.version}</span>
                   </td>
-                  <td className="mono">{clock(r.createdAt)}</td>
-                  <td className="mono muted">{r.id}</td>
+                  <td className="mono muted">{r.triggerKind}</td>
+                  <td>
+                    <StatusMark
+                      state={runStatusToUi(r.status)}
+                      label={r.status === 'PENDING' && r.queuePosition ? `Queued #${r.queuePosition}` : undefined}
+                    />
+                  </td>
+                  <td className="mono">
+                    {r.raidsCompleted}/{r.maxRaids}
+                  </td>
+                  <td className="mono">{r.recoveries}</td>
+                  <td className="mono">{r.duplicates}</td>
+                  <td className="mono">{r.gemsSpent}</td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

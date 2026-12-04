@@ -1,60 +1,140 @@
-import { Power, Zap } from 'lucide-react';
-import type { GetChaosResponse, WorkerStatusResponse, WorkflowNode } from '../api';
-
-const MODE_WORD: Record<string, string> = { OUTAGE_503: 'outage 503', PERMANENT_400: 'rejects 400', SLOW_TIMEOUT: 'slow' };
-const SERVICE_WORD: Record<string, string> = { tickets: 'Tickets', email: 'Email', sheet: 'Sheet' };
+/**
+ * Clash Tactical War-Room Top Status Bar (PRD §9.2 + B-05).
+ * Displays live engine/worker health, server boot count, mock game status, breaker state,
+ * active run badge, pace indicator, and armed faults count. Driven strictly by server data.
+ */
+import type { RunSummary, SystemStatus } from '../api';
+import { runStatusToUi } from '../lib/derive';
+import { hrefFor, onLinkClick } from '../router';
+import { StatusMark } from './StatusMark';
 
 export interface StatusBarProps {
-  worker: WorkerStatusResponse | undefined;
+  system: SystemStatus | null;
   apiDown: boolean;
-  epoch: number | null;
-  chaos: GetChaosResponse | undefined;
-  nodes: WorkflowNode[];
-  busy: boolean;
-  onKill: () => void;
-  onStart: () => void;
-  onOpenFaultLab: () => void;
+  activeRun: RunSummary | null;
 }
 
-/** Bottom status bar on every screen: worker state + controls, and every armed fault (so a presenter never forgets one). */
-export function StatusBar(p: StatusBarProps) {
-  const alive = p.worker?.alive === true;
-  const tone = p.apiDown ? 'down' : !p.worker ? 'unknown' : alive ? 'online' : 'dead';
-  const faults = [
-    ...Object.entries(p.chaos?.faultModes ?? {})
-      .filter(([, m]) => m !== 'HEALTHY')
-      .map(([s, m]) => `${SERVICE_WORD[s] ?? s}: ${MODE_WORD[m] ?? m}`),
-    ...(p.chaos?.crashFlags ?? []).map((f) => `Crash after ${p.nodes.find((n) => n.id === f.nodeId)?.label ?? f.nodeId}`),
-  ];
+function countArmedFaults(system: SystemStatus): number {
+  let count = system.engineChaos.length;
+  const gc = system.gameChaos;
+  if (gc) {
+    const now = Date.now();
+    if (gc.networkDownUntil !== null && gc.networkDownUntil > now) count += 1;
+    if (gc.frozenUntil !== null && gc.frozenUntil > now) count += 1;
+    if (gc.lowLootRemaining > 0) count += 1;
+    if (gc.gemTrapArmed) count += 1;
+    if (gc.battleDisconnectArmed) count += 1;
+  }
+  return count;
+}
 
-  return (
-    <footer className={`statusbar tone-${tone}`}>
-      <div className="sb-worker" role="status" aria-live="polite">
-        <span className="sb-dot" aria-hidden />
-        <span className="sb-word">
-          {tone === 'online' ? 'Worker online' : tone === 'dead' ? 'Worker stopped — runs are paused' : tone === 'down' ? 'API unreachable — showing the last known state' : 'Checking worker…'}
+export function StatusBar({ system, apiDown, activeRun }: StatusBarProps) {
+  if (apiDown) {
+    return (
+      <div className="statusbar tone-down" role="status" aria-live="polite">
+        <span className="sb-alert">
+          <span aria-hidden>✕</span>
+          <span>API unreachable: showing last known state</span>
         </span>
-        {p.worker?.pid != null && tone !== 'down' && (
-          <span className="sb-meta mono">
-            PID {p.worker.pid}
-            {alive && p.epoch !== null ? ` · epoch ${p.epoch}` : ''}
-            {alive && p.worker.heartbeatAgoMs !== null ? ` · heartbeat ${(p.worker.heartbeatAgoMs / 1000).toFixed(1)} s` : ''}
-          </span>
+        {activeRun && (
+          <a
+            className="sb-run-badge mono"
+            href={hrefFor({ name: 'run', runId: activeRun.id, lens: 'board', stepId: null })}
+            onClick={(e) => onLinkClick(e, hrefFor({ name: 'run', runId: activeRun.id, lens: 'board', stepId: null }))}
+          >
+            <StatusMark state={runStatusToUi(activeRun.status)} label={`Raid ${activeRun.raidIndex}/${activeRun.maxRaids}`} />
+            <span className="muted">{activeRun.id}</span>
+          </a>
         )}
       </div>
-      <div className="sb-actions">
-        <button type="button" className="sb-btn sb-kill" onClick={p.onKill} disabled={!alive || p.busy}>
-          <Zap size={13} strokeWidth={2.25} aria-hidden />
-          <span className="mono">SIGKILL</span>
-        </button>
-        <button type="button" className="sb-btn" onClick={p.onStart} disabled={alive || p.apiDown || p.busy}>
-          <Power size={13} strokeWidth={2.25} aria-hidden />
-          Start worker
-        </button>
+    );
+  }
+
+  if (!system) {
+    return (
+      <div className="statusbar" role="status" aria-live="polite">
+        <span className="sb-item muted">
+          <span aria-hidden>○</span>
+          <span>Connecting to RaidLedger Engine (:4000)…</span>
+        </span>
       </div>
-      <button type="button" className={`sb-faults${faults.length ? ' is-armed' : ''}`} onClick={p.onOpenFaultLab} title="Open Fault Lab">
-        {faults.length ? `${faults.length} fault${faults.length > 1 ? 's' : ''} armed: ${faults.join(' · ')}` : 'No faults armed'}
-      </button>
-    </footer>
+    );
+  }
+
+  const workerAlive = system.worker.alive;
+  const hb =
+    system.worker.heartbeatAgoMs !== null ? `${(system.worker.heartbeatAgoMs / 1000).toFixed(1)}s` : '—';
+  const breakerState = system.breaker?.state ?? 'CLOSED';
+  const armed = countArmedFaults(system);
+  const toneClass = !workerAlive ? 'tone-dead' : breakerState === 'OPEN' ? 'tone-warn' : 'tone-online';
+
+  return (
+    <div className={`statusbar ${toneClass}`} role="status" aria-live="polite">
+      <div className="sb-group">
+        {workerAlive ? (
+          <span className="sb-item">
+            <span className="sb-dot is-online" aria-hidden />
+            <strong className="sb-label">Worker</strong>
+            <span className="mono sb-val">
+              PID {system.worker.pid ?? '—'} · ♥ {hb}
+            </span>
+          </span>
+        ) : (
+          <span className="sb-alert">
+            <span aria-hidden>✕</span>
+            <span>Worker stopped: runs paused until it restarts</span>
+          </span>
+        )}
+
+        <span className="sb-sep" aria-hidden>│</span>
+
+        <span className="sb-item">
+          <span className="sb-label">Server</span>
+          <span className="mono sb-val">
+            PID {system.server.pid} · boot #{system.server.bootCount}
+          </span>
+        </span>
+
+        <span className="sb-sep" aria-hidden>│</span>
+
+        <span className={`sb-item ${system.game.reachable ? 'sb-ok' : 'sb-err'}`}>
+          <span aria-hidden>{system.game.reachable ? '●' : '✕'}</span>
+          <span>Game {system.game.reachable ? 'online' : 'offline'}</span>
+        </span>
+
+        <span className="sb-sep" aria-hidden>│</span>
+
+        <span className={`sb-item mono sb-breaker-${breakerState.toLowerCase()}`}>
+          Breaker {breakerState}
+        </span>
+
+        <span className="sb-sep" aria-hidden>│</span>
+
+        <span className="sb-pace mono" title="Game timer pace">
+          PACE: fast
+        </span>
+      </div>
+
+      <div className="sb-right">
+        {activeRun && (
+          <a
+            className="sb-run-badge"
+            href={hrefFor({ name: 'run', runId: activeRun.id, lens: 'board', stepId: null })}
+            onClick={(e) => onLinkClick(e, hrefFor({ name: 'run', runId: activeRun.id, lens: 'board', stepId: null }))}
+          >
+            <StatusMark state={runStatusToUi(activeRun.status)} label={`Raid ${activeRun.raidIndex}/${activeRun.maxRaids}`} />
+            <span className="mono muted">{activeRun.workflowName}</span>
+          </a>
+        )}
+
+        <a
+          className={`sb-faults mono${armed > 0 ? ' is-armed' : ''}`}
+          href={hrefFor({ name: 'lab' })}
+          onClick={(e) => onLinkClick(e, hrefFor({ name: 'lab' }))}
+        >
+          {armed === 0 ? '0 faults' : `${armed} ${armed === 1 ? 'fault' : 'faults'} armed`}
+        </a>
+      </div>
+    </div>
   );
 }
