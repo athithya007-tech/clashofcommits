@@ -16,9 +16,9 @@
  * Uses Node built-ins only. Build the Studio first: `npm run build -w web`.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -89,6 +89,20 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+/** Every file in web/dist keyed by its URL path, built once at boot: the bundle is immutable while serving. */
+function indexStatic(dir: string, prefix = ''): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, e.name);
+    const urlPath = `${prefix}/${e.name}`;
+    if (e.isDirectory()) for (const [k, v] of indexStatic(abs, urlPath)) files.set(k, v);
+    else if (e.isFile()) files.set(urlPath, abs);
+  }
+  return files;
+}
+const STATIC_FILES = indexStatic(DIST);
+const INDEX_HTML = join(DIST, 'index.html');
+
 const server = createServer((req, res) => {
   const url = req.url ?? '/';
 
@@ -131,11 +145,10 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify({ error: 'INVALID_PATH' }));
     return;
   }
-  const file = normalize(join(DIST, path));
-  const inDist = file === DIST || file.startsWith(DIST + sep);
-  const isFile = inDist && existsSync(file) && statSync(file).isFile();
-  const target = isFile ? file : join(DIST, 'index.html');
-  const hashed = isFile && path.startsWith('/assets/');
+  // The URL is only ever a key into the build index, never part of a filesystem path, so it cannot traverse.
+  const file = STATIC_FILES.get(path);
+  const target = file ?? INDEX_HTML;
+  const hashed = file !== undefined && path.startsWith('/assets/');
   res.writeHead(200, {
     'content-type': TYPES[extname(target)] ?? 'application/octet-stream',
     'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
