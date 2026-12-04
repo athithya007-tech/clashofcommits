@@ -1,0 +1,42 @@
+{
+  "id": "dead-base-farmer",
+  "name": "Dead-Base Farmer ×10",
+  "description": "Verify army → search → (gold+elixir > 800k AND dead base ? deploy : next) → return & retrain → dump walls → loop 10 raids.",
+  "guardrails": { "zeroGemSpend": true, "maxRaids": 10, "minTrophyFloor": 1800, "maxConsecutiveSkips": 15,
+                  "maxRunMinutes": 60, "requireScreenAssertion": true, "maxTapsPerSecond": 5 },
+  "definition": {
+    "nodes": [
+      { "id": "start",  "label": "Start",                    "position": {"x": 0,    "y": 200}, "config": {"kind": "trigger"} },
+      { "id": "verify", "label": "Verify Army & Spells",     "position": {"x": 220,  "y": 200}, "config": {"kind": "verify_army", "requireSpells": true, "waitForReadyMs": 15000} },
+      { "id": "train",  "label": "Train Army",               "position": {"x": 220,  "y": 380}, "config": {"kind": "train_army", "waitUntilReady": true, "timeoutMs": 15000} },
+      { "id": "search", "label": "Search for Match",         "position": {"x": 460,  "y": 200}, "config": {"kind": "search_match"} },
+      { "id": "loot",   "label": "Gold+Elixir > 800k & Dead?", "position": {"x": 700, "y": 200}, "config": {"kind": "condition", "mode": "all",
+          "rules": [{"metric": "base.goldPlusElixir", "op": ">", "value": 800000}], "requireDeadBase": true} },
+      { "id": "next",   "label": "Click Next",               "position": {"x": 700,  "y": 400}, "config": {"kind": "click_next"} },
+      { "id": "deploy", "label": "Deploy: Perimeter Barch",  "position": {"x": 940,  "y": 120}, "config": {"kind": "deploy_pattern", "patternName": "Perimeter Barch",
+          "points": [ {"u":0.0417,"v":0.2917},{"u":0.0417,"v":0.5417},{"u":0.0417,"v":0.7917},
+                      {"u":0.2917,"v":0.0417},{"u":0.5417,"v":0.0417},{"u":0.7917,"v":0.0417},
+                      {"u":0.9583,"v":0.2917},{"u":0.9583,"v":0.5417},{"u":0.9583,"v":0.7917},
+                      {"u":0.2917,"v":0.9583},{"u":0.5417,"v":0.9583},{"u":0.7917,"v":0.9583} ] } },
+      { "id": "home",   "label": "Return Home & Retrain",    "position": {"x": 1180, "y": 120}, "config": {"kind": "return_home", "retrain": true} },
+      { "id": "walls",  "label": "Dump Excess Loot into Walls", "position": {"x": 1420, "y": 120}, "config": {"kind": "wall_dump", "keepGoldAbove": 1000000, "maxWalls": 3} },
+      { "id": "loop10", "label": "Loop for 10 Raids",        "position": {"x": 1660, "y": 200}, "config": {"kind": "loop", "count": 10} },
+      { "id": "done",   "label": "Notify: Farming done",     "position": {"x": 1900, "y": 200}, "config": {"kind": "notify", "title": "Farming run complete", "message": "10 raids finished."} }
+    ],
+    "edges": [
+      { "id": "e1",  "source": "start",  "sourceHandle": "out",       "target": "verify" },
+      { "id": "e2",  "source": "verify", "sourceHandle": "ready",     "target": "search" },
+      { "id": "e3",  "source": "verify", "sourceHandle": "not_ready", "target": "train" },
+      { "id": "e4",  "source": "train",  "sourceHandle": "out",       "target": "search" },
+      { "id": "e5",  "source": "search", "sourceHandle": "out",       "target": "loot" },
+      { "id": "e6",  "source": "loot",   "sourceHandle": "yes",       "target": "deploy" },
+      { "id": "e7",  "source": "loot",   "sourceHandle": "no",        "target": "next" },
+      { "id": "e8",  "source": "next",   "sourceHandle": "out",       "target": "search" },
+      { "id": "e9",  "source": "deploy", "sourceHandle": "out",       "target": "home" },
+      { "id": "e10", "source": "home",   "sourceHandle": "out",       "target": "walls" },
+      { "id": "e11", "source": "walls",  "sourceHandle": "out",       "target": "loop10" },
+      { "id": "e12", "source": "loop10", "sourceHandle": "loop",      "target": "verify" },
+      { "id": "e13", "source": "loop10", "sourceHandle": "done",      "target": "done" }
+    ]
+  }
+}
