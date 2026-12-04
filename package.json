@@ -1,26 +1,26 @@
 {
-  "name": "stepledger",
+  "name": "raidledger",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local-first visual workflow engine with step checkpoints and idempotency keys",
+  "description": "Unbreakable visual raid automation engine: n8n-style workflows that survive crashes, disconnects and popups",
   "keywords": [
     "workflow-engine",
     "durable-execution",
-    "idempotency",
-    "sqlite",
-    "checkpointing",
+    "game-automation",
     "react-flow",
-    "fault-injection",
+    "sqlite",
+    "quickjs",
+    "idempotency",
     "typescript"
   ],
-  "homepage": "https://stepledger.onrender.com",
+  "homepage": "https://github.com/rknishanth152-lgtm/raidledger#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rknishanth152-lgtm/stepledger.git"
+    "url": "git+https://github.com/rknishanth152-lgtm/raidledger.git"
   },
   "bugs": {
-    "url": "https://github.com/rknishanth152-lgtm/stepledger/issues"
+    "url": "https://github.com/rknishanth152-lgtm/raidledger/issues"
   },
   "workspaces": [
     "server",

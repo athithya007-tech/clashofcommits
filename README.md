@@ -260,6 +260,6 @@ scripts/       guardian · outage drill · verify · reset
 
 <sub>**Fan content disclaimer.** RaidLedger is a non-commercial, educational project. It is not affiliated with,
 endorsed, sponsored or specifically approved by Supercell, and Supercell is not responsible for it. *Clash of Clans*
-is a trademark of Supercell. The banner, icons and the testbed in `mock/` are original artwork in a Clash-inspired
-style and use no Supercell logos, characters, art, audio or code. RaidLedger never connects to the real game or any
+is a trademark of Supercell. The game sprites in `mock/assets/` are Supercell material, used here under the
+Fan Content Policy; the banner and icons are original artwork. RaidLedger never connects to the real game or any
 account. See [Supercell's Fan Content Policy](https://supercell.com/en/fan-content-policy/).</sub>

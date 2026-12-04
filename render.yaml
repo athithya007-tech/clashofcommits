@@ -4,12 +4,12 @@
 # The filesystem is ephemeral on the free plan: every boot starts from a clean demo database.
 services:
   - type: web
-    name: stepledger
+    name: raidledger
     runtime: node
     plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
-    healthCheckPath: /api/worker/status
+    healthCheckPath: /api/system
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
