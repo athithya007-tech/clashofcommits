@@ -86,11 +86,15 @@ export async function runJudge(opts: JudgeOptions = {}): Promise<JudgeResult> {
   const timeoutMs = opts.timeoutMs ?? 180_000;
 
   let guardian: ChildProcess | null = null;
+  // A caller that names its stack owns it: wait for that stack, never start a second one on the default ports.
   if (!(await reachable(apiUrl))) {
-    log('judge: no stack at ' + apiUrl + '; starting scripts/guardian.ts');
-    guardian = spawn(process.execPath, ['--import', 'tsx', resolve(ROOT, 'scripts', 'guardian.ts')], {
-      cwd: ROOT, stdio: 'inherit', env: process.env, windowsHide: true, shell: false,
-    });
+    if (opts.apiUrl === undefined) {
+      log('judge: no stack at ' + apiUrl + '; starting scripts/guardian.ts');
+      // POSIX: lead a process group so stopGuardian() can take down the guardian and everything it spawned.
+      guardian = spawn(process.execPath, ['--import', 'tsx', resolve(ROOT, 'scripts', 'guardian.ts')], {
+        cwd: ROOT, stdio: 'inherit', env: process.env, windowsHide: true, shell: false, detached: process.platform !== 'win32',
+      });
+    }
     const t0 = Date.now();
     while (!(await reachable(apiUrl))) {
       if (Date.now() - t0 > 30_000) return { code: 2, runId: null, status: null, checks: [], error: 'stack did not come up' };
@@ -137,15 +141,21 @@ export async function runJudge(opts: JudgeOptions = {}): Promise<JudgeResult> {
     log(`judge: run ${status}; exit ${code}`);
     return { code, runId, status, checks };
   } finally {
-    if (guardian) stopGuardian(guardian, dataDir);
+    if (guardian) stopGuardian(guardian, ownDataDir());
   }
+}
+
+/** Data directory of a guardian this process spawned: it inherits this process's environment. */
+function ownDataDir(): string {
+  return process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : resolve(ROOT, 'data');
 }
 
 /** Ctrl+C equivalent: the guardian's own children are killed too (a SIGKILLed guardian would orphan them). */
 function stopGuardian(g: ChildProcess, dataDir: string): void {
   const file = resolve(dataDir, 'guardian.json');
   const st = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { server?: { pid: number | null }; game?: { pid: number | null } }) : {};
-  for (const pid of [g.pid, st.server?.pid, st.game?.pid]) {
+  const group = process.platform !== 'win32' && g.pid ? [-g.pid] : [];
+  for (const pid of [...group, g.pid, st.server?.pid, st.game?.pid]) {
     if (!pid) continue;
     try {
       process.kill(pid, 'SIGKILL');
