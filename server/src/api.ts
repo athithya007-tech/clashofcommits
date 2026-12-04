@@ -22,6 +22,7 @@ import {
   type Schedule, type StepView, type SystemStatus, type WebhookDelivery, type WorkflowDef, type WorkflowDetail,
   type WorkflowSummary,
 } from '../../shared/types';
+import { createOutbox, WEBHOOK_SETTING } from './alerts/outbox';
 import { bootRecovery } from './boot';
 import { dataDir, openEngineDb, type DB } from './db';
 import {
@@ -42,7 +43,6 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TEMPLATES_DIR = resolve(REPO_ROOT, 'shared', 'templates');
 const ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 const SHA_RE = /^[a-f0-9]{64}$/;
-const WEBHOOK_SETTING = 'alerts.webhookUrl';
 const GAME_TIMEOUT_MS = 2000;
 
 export interface ApiDeps {
@@ -644,6 +644,7 @@ export async function main(): Promise<void> {
   const api = createApi({ db, supervisor, mockUrl, boot });
   await api.refreshSystem().catch(() => undefined);
   setInterval(() => void api.refreshSystem().catch(() => undefined), 1000);
+  createOutbox({ db }).start();
   const port = Number(process.env.API_PORT ?? 4000);
   const host = process.env.BIND_HOST ?? '127.0.0.1';
   await listen(api.app, port, host);

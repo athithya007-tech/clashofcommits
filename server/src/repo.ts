@@ -1512,6 +1512,52 @@ export function enqueueTestAlert(db: DB, now: number = Date.now()): number {
   });
 }
 
+/** Deliveries due for a dispatch attempt (§9.8): PENDING/RETRYING with next_retry_at <= now, oldest first. */
+export function dueDeliveries(db: DB, now: number, limit = 5): WebhookDeliveryRow[] {
+  return db
+    .prepare(`SELECT * FROM webhook_deliveries WHERE status IN ('PENDING','RETRYING') AND next_retry_at <= ? ORDER BY id LIMIT ?`)
+    .all(now, limit) as WebhookDeliveryRow[];
+}
+
+export type DeliveryOutcome =
+  | { status: 'DELIVERED'; httpStatus: number }
+  | { status: 'RETRYING'; httpStatus: number | null; nextRetryAt: number; error: string }
+  | { status: 'FAILED_PERMANENT'; httpStatus: number | null; error: string }
+  | { status: 'LOCAL_ONLY' };
+
+/**
+ * Record one dispatch result in ONE tx (attempts+1 unless LOCAL_ONLY) and emit WEBHOOK_DELIVERED / WEBHOOK_FAILED.
+ * Only rows still PENDING/RETRYING are touched, so a concurrent requeue or demo reset is never overwritten.
+ */
+export function recordDeliveryOutcome(db: DB, id: number, o: DeliveryOutcome, now: number = Date.now()): boolean {
+  return withImmediateTx(db, () => {
+    const row = db.prepare(`SELECT * FROM webhook_deliveries WHERE id = ? AND status IN ('PENDING','RETRYING')`).get(id) as
+      | WebhookDeliveryRow | undefined;
+    if (!row) return false;
+    if (o.status === 'LOCAL_ONLY') {
+      db.prepare(`UPDATE webhook_deliveries SET status = 'LOCAL_ONLY' WHERE id = ?`).run(id);
+      return true;
+    }
+    const attempts = row.attempts + 1;
+    db.prepare(
+      `UPDATE webhook_deliveries SET status = ?, attempts = ?, http_status = ?, next_retry_at = ?, last_error = ?, delivered_at = ?
+       WHERE id = ?`,
+    ).run(
+      o.status, attempts, o.httpStatus, o.status === 'RETRYING' ? o.nextRetryAt : row.next_retry_at,
+      o.status === 'DELIVERED' ? null : o.error, o.status === 'DELIVERED' ? now : null, id,
+    );
+    if (o.status !== 'RETRYING') {
+      appendEvent(db, {
+        runId: row.run_id, type: o.status === 'DELIVERED' ? 'WEBHOOK_DELIVERED' : 'WEBHOOK_FAILED',
+        payload: { deliveryId: id, eventId: row.event_id, kind: row.kind, httpStatus: o.httpStatus, attempts,
+                   ...(o.status === 'FAILED_PERMANENT' ? { error: o.error } : {}) },
+        now,
+      });
+    }
+    return true;
+  });
+}
+
 /** LOCAL_ONLY → PENDING (after a webhook URL is configured). Returns the number requeued. */
 export function requeueLocalOnly(db: DB): number {
   return withImmediateTx(db, () =>
