@@ -1,33 +1,51 @@
 /**
- * ALL engine SQL (SPEC.md §6.1–6.4, §5, §7 read models).
+ * ALL engine SQL (PRD.md v1.1 §5.1, §5.2, §7.1–§7.3).
  *
  * Rules enforced here:
- * - Step status is written ONLY by transitionStep (epoch-guarded) or transitionStepOperator (no live lease).
- * - Every state change and its event are written in the same BEGIN IMMEDIATE transaction.
+ * - Every state change and its events are written in ONE withImmediateTx call.
+ * - Lease-holder writes re-check `lease_owner = me AND lease_epoch = myEpoch` inside the tx and throw
+ *   InvalidTransitionOrFenced otherwise; the tx then rolls back, so a fenced worker writes nothing.
  * - Nothing in this file awaits; no transaction can span a fetch().
  */
+import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
-import type {
-  ErrorClass,
-  EventType,
-  ExecutionEvent,
-  GetRunResponse,
-  Provenance,
-  RunStatus,
-  RunSummary,
-  StepStatus,
-  StepType,
-  StepView,
-  Workflow,
-  WorkflowDef,
+import { validateGraph } from '../../shared/graph';
+import {
+  EMPTY_RUN_CONTEXT,
+  type AlertKind,
+  type ChaosEffect,
+  type ChaosPoint,
+  type DeliveryStatus,
+  type ErrorClass,
+  type EventType,
+  type GraphError,
+  type GuardrailDecision,
+  type Guardrails,
+  type IntentAction,
+  type IntentStatus,
+  type NodeKind,
+  type Observation,
+  type RaidDelta,
+  type RaidStatus,
+  type ReconcileRecord,
+  type RunContext,
+  type RunStatus,
+  type SandboxResult,
+  type ScreenId,
+  type StepStatus,
+  type TapTarget,
+  type TriggerKind,
+  type VerdictSource,
+  type WaitReason,
+  type WorkflowDef,
 } from '../../shared/types';
 import { withImmediateTx, type DB } from './db';
-import { validateDefinition } from './validate';
 
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
+/** A lease-holder write lost its fence (stale epoch / not owner) or tried an illegal transition. */
 export class InvalidTransitionOrFenced extends Error {
   override readonly name = 'InvalidTransitionOrFenced';
 }
@@ -36,30 +54,58 @@ export class WorkflowNotFound extends Error {
   override readonly name = 'WorkflowNotFound';
 }
 
-export class InvalidDefinition extends Error {
-  override readonly name = 'InvalidDefinition';
-  constructor(readonly details: string[]) {
-    super(`invalid workflow definition: ${details.join('; ')}`);
+/** 409 NOT_PUBLISHED (§8.2). */
+export class NotPublished extends Error {
+  override readonly name = 'NotPublished';
+  readonly code = 'NOT_PUBLISHED';
+}
+
+/** 400 INVALID_GRAPH (§8.1). */
+export class InvalidGraph extends Error {
+  override readonly name = 'InvalidGraph';
+  readonly code = 'INVALID_GRAPH';
+  constructor(readonly details: GraphError[]) {
+    super(`invalid graph: ${details.map((d) => d.code).join(', ')}`);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Row types
+// Row types (snake_case = columns of §5.1)
 // ---------------------------------------------------------------------------
+
+export interface WorkflowRow {
+  id: string;
+  name: string;
+  draft_json: string;
+  guardrails_json: string;
+  latest_version: number;
+  created_at: number;
+  updated_at: number;
+}
 
 export interface RunRow {
   id: string;
   workflow_id: string;
   workflow_version: number;
   definition_snapshot: string;
+  guardrails_snapshot: string;
+  content_hash: string;
+  trigger_kind: TriggerKind;
   trigger_key: string;
-  input_json: string;
   status: RunStatus;
+  wait_reason: WaitReason | null;
+  cursor_node_id: string | null;
+  raid_index: number;
+  search_attempt: number;
+  consecutive_skips: number;
+  context_json: string;
   lease_owner: string | null;
   lease_expires_at: number | null;
   lease_epoch: number;
   last_worker_id: string | null;
   next_wake_at: number;
+  deadline_at: number;
+  pause_requested: 0 | 1;
   error_message: string | null;
   created_at: number;
   started_at: number | null;
@@ -69,38 +115,108 @@ export interface RunRow {
 export interface StepRow {
   id: string;
   run_id: string;
+  raid_index: number;
+  search_attempt: number;
   node_id: string;
-  step_index: number;
-  step_type: StepType;
-  step_label: string;
+  node_kind: NodeKind;
+  label: string;
+  step_key: string;
   status: StepStatus;
-  idempotency_key: string;
-  provider_idempotent: 0 | 1;
   attempt: number;
   max_attempts: number;
-  backoff_ms: number;
+  branch_taken: string | null;
   output_json: string | null;
+  obs_before_json: string | null;
+  obs_after_json: string | null;
+  frame_before: string | null;
+  frame_after: string | null;
+  sandbox_json: string | null;
+  guardrail_json: string;
+  reconcile_json: string | null;
   last_error: string | null;
   error_class: ErrorClass | null;
-  dispatched_at: number | null;
-  deduped_on_retry: 0 | 1;
   reused_count: number;
-  started_at: number | null;
+  worker_pid: number | null;
+  lease_epoch: number | null;
+  started_at: number;
   completed_at: number | null;
 }
 
-interface EventRow {
-  id: number;
+export interface IntentRow {
+  intent_key: string;
   run_id: string;
+  step_id: string;
+  raid_index: number;
+  action: IntentAction;
+  target: TapTarget;
+  points_json: string;
+  status: IntentStatus;
+  verdict_source: VerdictSource | null;
+  replayed: 0 | 1;
+  result_json: string | null;
+  lease_epoch: number;
+  created_at: number;
+  resolved_at: number | null;
+}
+
+export interface RaidIterationRow {
+  run_id: string;
+  raid_index: number;
+  status: RaidStatus;
+  searches: number;
+  skips: number;
+  loot_gold: number;
+  loot_elixir: number;
+  loot_dark: number;
+  trophies_delta: number;
+  stars: number;
+  walls_upgraded: number;
+  gems_spent: number;
+  recovered: 0 | 1;
+  started_at: number;
+  completed_at: number | null;
+}
+
+export interface EventRow {
+  id: number;
+  run_id: string | null;
+  raid_index: number | null;
   node_id: string | null;
   event_type: EventType;
-  attempt: number | null;
-  worker_id: string | null;
   worker_pid: number | null;
+  server_pid: number | null;
   lease_epoch: number | null;
   payload_json: string;
   created_at: number;
 }
+
+export interface WebhookDeliveryRow {
+  id: number;
+  event_id: number;
+  run_id: string | null;
+  kind: AlertKind;
+  payload_json: string;
+  status: DeliveryStatus;
+  attempts: number;
+  http_status: number | null;
+  next_retry_at: number;
+  last_error: string | null;
+  created_at: number;
+  delivered_at: number | null;
+}
+
+export interface ChaosFlagRow {
+  id: number;
+  point: ChaosPoint;
+  raid_index: number | null;
+  node_kind: NodeKind | null;
+  effect: ChaosEffect;
+  created_at: number;
+}
+
+// ---------------------------------------------------------------------------
+// Identity, leases
+// ---------------------------------------------------------------------------
 
 /** Identity of the worker process acting on a run. */
 export interface WorkerIdent {
@@ -108,7 +224,7 @@ export interface WorkerIdent {
   pid: number;
 }
 
-/** A held lease: everything an epoch-guarded write needs. */
+/** A held lease: everything a fenced write needs. */
 export interface LeaseCtx extends WorkerIdent {
   runId: string;
   epoch: number;
@@ -121,36 +237,80 @@ export interface Claim extends LeaseCtx {
 }
 
 // ---------------------------------------------------------------------------
-// Events (tx-internal)
+// §5.2 IDs and keys
+// ---------------------------------------------------------------------------
+
+export const newRunId = (): string => `run_${nanoid(10)}`;
+export const newStepId = (): string => `stp_${nanoid(10)}`;
+export const newWorkflowId = (): string => `wf_${nanoid(8)}`;
+
+/** `${runId}/r${raidIndex}/s${searchAttempt}/${nodeId}`: deterministic, so a retry at the same cursor reuses it. */
+export function stepKeyOf(runId: string, raidIndex: number, searchAttempt: number, nodeId: string): string {
+  return `${runId}/r${raidIndex}/s${searchAttempt}/${nodeId}`;
+}
+
+/** `${stepKey}/a${n}`: n-th irreversible action inside the step. Sent to the game as Idempotency-Key. */
+export function intentKeyOf(stepKey: string, n: number): string {
+  return `${stepKey}/a${n}`;
+}
+
+/** JSON with object keys sorted recursively (arrays keep their order). */
+export function canonicalJson(value: unknown): string {
+  const norm = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(norm);
+    if (v && typeof v === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+        const x = (v as Record<string, unknown>)[k];
+        if (x !== undefined) out[k] = norm(x);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(norm(value));
+}
+
+/** sha256 hex of canonical JSON {definition, guardrails} (§5.1 workflow_versions.content_hash). */
+export function contentHash(definition: WorkflowDef, guardrails: Guardrails): string {
+  return createHash('sha256').update(canonicalJson({ definition, guardrails })).digest('hex');
+}
+
+// ---------------------------------------------------------------------------
+// Events + outbox (tx-internal)
 // ---------------------------------------------------------------------------
 
 export interface EventInput {
-  runId: string;
+  runId?: string | null;
   type: EventType;
+  raidIndex?: number | null;
   nodeId?: string | null;
-  attempt?: number | null;
-  workerId?: string | null;
   workerPid?: number | null;
+  serverPid?: number | null;
   epoch?: number | null;
-  payload?: Record<string, unknown>;
+  payload?: unknown;
   now?: number;
 }
 
-/** Append an event. Must be called inside the transaction of the state change it describes. */
+function assertInTx(db: DB, what: string): void {
+  if (!db.inTransaction) throw new Error(`${what} must run inside the state-change transaction`);
+}
+
+/** Append an event. Must be called inside the transaction of the state change it describes. Returns its id. */
 export function appendEvent(db: DB, e: EventInput): number {
-  if (!db.inTransaction) throw new Error('appendEvent must run inside the state-change transaction');
+  assertInTx(db, 'appendEvent');
   const info = db
     .prepare(
-      `INSERT INTO execution_events (run_id, node_id, event_type, attempt, worker_id, worker_pid, lease_epoch, payload_json, created_at)
+      `INSERT INTO execution_events (run_id, raid_index, node_id, event_type, worker_pid, server_pid, lease_epoch, payload_json, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
-      e.runId,
+      e.runId ?? null,
+      e.raidIndex ?? null,
       e.nodeId ?? null,
       e.type,
-      e.attempt ?? null,
-      e.workerId ?? null,
       e.workerPid ?? null,
+      e.serverPid ?? null,
       e.epoch ?? null,
       JSON.stringify(e.payload ?? {}),
       e.now ?? Date.now(),
@@ -159,103 +319,228 @@ export function appendEvent(db: DB, e: EventInput): number {
 }
 
 function leaseEvent(ctx: LeaseCtx, type: EventType, extra: Omit<EventInput, 'runId' | 'type'> = {}): EventInput {
-  return { runId: ctx.runId, type, workerId: ctx.workerId, workerPid: ctx.pid, epoch: ctx.epoch, ...extra };
+  return { runId: ctx.runId, type, workerPid: ctx.pid, epoch: ctx.epoch, ...extra };
+}
+
+/** An alert to enqueue in the same commit (§9.8). The dispatcher (A-15) formats and delivers it. */
+export interface AlertSpec {
+  kind: AlertKind;
+  title: string;
+  description: string;
+  fields: { name: string; value: string; inline?: boolean }[];
+}
+
+/**
+ * Insert a webhook_deliveries row (status PENDING) for `eventId` and append WEBHOOK_QUEUED. Tx-internal.
+ * payload_json holds the AlertInput (§9.8); the dispatcher turns it into the Discord body with discordFormat().
+ */
+export function enqueueAlert(
+  db: DB,
+  a: AlertSpec & { eventId: number; runId: string | null; workflowName: string | null },
+  ctx: LeaseCtx | null,
+  now: number,
+): number {
+  assertInTx(db, 'enqueueAlert');
+  const alertInput = {
+    kind: a.kind, eventId: a.eventId, runId: a.runId, workflowName: a.workflowName,
+    title: a.title, description: a.description, fields: a.fields, at: now,
+  };
+  const info = db
+    .prepare(
+      `INSERT INTO webhook_deliveries (event_id, run_id, kind, payload_json, status, created_at)
+       VALUES (?, ?, ?, ?, 'PENDING', ?) ON CONFLICT (event_id, kind) DO NOTHING`,
+    )
+    .run(a.eventId, a.runId, a.kind, JSON.stringify(alertInput), now);
+  if (info.changes === 1) {
+    appendEvent(db, {
+      runId: a.runId, type: 'WEBHOOK_QUEUED', workerPid: ctx?.pid ?? null, epoch: ctx?.epoch ?? null,
+      payload: { deliveryId: Number(info.lastInsertRowid), eventId: a.eventId, kind: a.kind }, now,
+    });
+  }
+  return Number(info.lastInsertRowid);
 }
 
 // ---------------------------------------------------------------------------
-// §6.1 Run creation
+// Fencing (tx-internal)
+// ---------------------------------------------------------------------------
+
+/** Re-check `lease_owner = me AND lease_epoch = myEpoch`; returns the run row. Throws InvalidTransitionOrFenced. */
+function assertLease(db: DB, ctx: LeaseCtx): RunRow {
+  assertInTx(db, 'assertLease');
+  const run = db
+    .prepare(`SELECT * FROM workflow_runs WHERE id = ? AND lease_owner = ? AND lease_epoch = ?`)
+    .get(ctx.runId, ctx.workerId, ctx.epoch) as RunRow | undefined;
+  if (!run) {
+    throw new InvalidTransitionOrFenced(`run ${ctx.runId}: lease ${ctx.workerId}@${ctx.epoch} is stale or not held`);
+  }
+  return run;
+}
+
+const RELEASE_LEASE = 'lease_owner = NULL, lease_expires_at = NULL';
+
+function workflowName(db: DB, workflowId: string): string | null {
+  return (db.prepare(`SELECT name FROM workflows WHERE id = ?`).pluck().get(workflowId) as string | undefined) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Workflows + versions
+// ---------------------------------------------------------------------------
+
+export function createWorkflow(
+  db: DB,
+  wf: { id?: string; name: string; draft: WorkflowDef; guardrails: Guardrails },
+  now: number = Date.now(),
+): WorkflowRow {
+  return withImmediateTx(db, () => {
+    const id = wf.id ?? newWorkflowId();
+    db.prepare(
+      `INSERT INTO workflows (id, name, draft_json, guardrails_json, latest_version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?)`,
+    ).run(id, wf.name, JSON.stringify(wf.draft), JSON.stringify(wf.guardrails), now, now);
+    return getWorkflow(db, id)!;
+  });
+}
+
+/** Drafts save even if the graph is invalid (§8.1); the caller zod-parses first. */
+export function updateWorkflowDraft(
+  db: DB,
+  id: string,
+  upd: { name?: string; draft: WorkflowDef; guardrails: Guardrails },
+  now: number = Date.now(),
+): WorkflowRow {
+  return withImmediateTx(db, () => {
+    const changed = db
+      .prepare(`UPDATE workflows SET name = COALESCE(?, name), draft_json = ?, guardrails_json = ?, updated_at = ? WHERE id = ?`)
+      .run(upd.name ?? null, JSON.stringify(upd.draft), JSON.stringify(upd.guardrails), now, id).changes;
+    if (changed === 0) throw new WorkflowNotFound(`workflow "${id}" not found`);
+    return getWorkflow(db, id)!;
+  });
+}
+
+export function getWorkflow(db: DB, id: string): WorkflowRow | undefined {
+  return db.prepare(`SELECT * FROM workflows WHERE id = ?`).get(id) as WorkflowRow | undefined;
+}
+
+export function listWorkflows(db: DB): WorkflowRow[] {
+  return db.prepare(`SELECT * FROM workflows ORDER BY created_at, id`).all() as WorkflowRow[];
+}
+
+/** "Lock & Queue" (fixate): validate the draft and freeze it as the next immutable version. */
+export function publishWorkflow(db: DB, id: string, now: number = Date.now()): { version: number; contentHash: string } {
+  return withImmediateTx(db, () => {
+    const wf = getWorkflow(db, id);
+    if (!wf) throw new WorkflowNotFound(`workflow "${id}" not found`);
+    const guardrails = JSON.parse(wf.guardrails_json) as Guardrails;
+    const v = validateGraph(JSON.parse(wf.draft_json), guardrails);
+    if (!v.ok) throw new InvalidGraph(v.errors);
+    const hash = contentHash(v.def, guardrails);
+    const version = wf.latest_version + 1;
+    db.prepare(
+      `INSERT INTO workflow_versions (workflow_id, version, definition_json, guardrails_json, content_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(id, version, JSON.stringify(v.def), JSON.stringify(guardrails), hash, now);
+    db.prepare(`UPDATE workflows SET latest_version = ?, updated_at = ? WHERE id = ?`).run(version, now, id);
+    return { version, contentHash: hash };
+  });
+}
+
+export function listWorkflowVersions(db: DB, workflowId: string): { version: number; content_hash: string; created_at: number }[] {
+  return db
+    .prepare(`SELECT version, content_hash, created_at FROM workflow_versions WHERE workflow_id = ? ORDER BY version`)
+    .all(workflowId) as { version: number; content_hash: string; created_at: number }[];
+}
+
+// ---------------------------------------------------------------------------
+// Runs
 // ---------------------------------------------------------------------------
 
 export interface CreateRunInput {
   workflowId: string;
+  version?: number;
+  triggerKind: TriggerKind;
   triggerKey: string;
-  input: Record<string, unknown>;
 }
 
+/** Create a PENDING run from a published version, or dedupe by (workflow_id, trigger_key). */
 export function createRun(db: DB, req: CreateRunInput, now: number = Date.now()): { runId: string; deduplicated: boolean } {
   return withImmediateTx(db, () => {
-    const wf = db.prepare(`SELECT id, version, definition_json FROM workflows WHERE id = ?`).get(req.workflowId) as
-      | { id: string; version: number; definition_json: string }
-      | undefined;
-    if (!wf) throw new WorkflowNotFound(`workflow "${req.workflowId}" not found`);
-
-    const v = validateDefinition(JSON.parse(wf.definition_json));
-    if (!v.ok) throw new InvalidDefinition(v.errors);
-
-    const runId = `run_${nanoid(12)}`;
-    try {
-      db.prepare(
-        `INSERT INTO workflow_runs (id, workflow_id, workflow_version, definition_snapshot, trigger_key, input_json, status, next_wake_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0, ?)`,
-      ).run(runId, wf.id, wf.version, JSON.stringify(v.definition), req.triggerKey, JSON.stringify(req.input), now);
-    } catch (err) {
-      if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;
-      const existing = db
-        .prepare(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND trigger_key = ?`)
-        .pluck()
-        .get(wf.id, req.triggerKey) as string | undefined;
-      if (!existing) throw err; // a different UNIQUE (id collision) — don't mask it
+    const existing = db
+      .prepare(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND trigger_key = ?`)
+      .pluck()
+      .get(req.workflowId, req.triggerKey) as string | undefined;
+    if (existing) {
       appendEvent(db, { runId: existing, type: 'RUN_DEDUPLICATED', payload: { triggerKey: req.triggerKey }, now });
       return { runId: existing, deduplicated: true };
     }
+    const wf = getWorkflow(db, req.workflowId);
+    if (!wf) throw new WorkflowNotFound(`workflow "${req.workflowId}" not found`);
+    const version = req.version ?? wf.latest_version;
+    const ver = db
+      .prepare(`SELECT * FROM workflow_versions WHERE workflow_id = ? AND version = ?`)
+      .get(req.workflowId, version) as
+      | { version: number; definition_json: string; guardrails_json: string; content_hash: string }
+      | undefined;
+    if (!ver) throw new NotPublished(`workflow "${req.workflowId}" version ${version} is not published`);
 
-    const insertStep = db.prepare(
-      `INSERT INTO step_executions
-         (id, run_id, node_id, step_index, step_type, step_label, status, idempotency_key, provider_idempotent, max_attempts, backoff_ms)
-       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)`,
+    const def = JSON.parse(ver.definition_json) as WorkflowDef;
+    const guardrails = JSON.parse(ver.guardrails_json) as Guardrails;
+    const trigger = def.nodes.find((n) => n.config.kind === 'trigger');
+    if (!trigger) throw new InvalidGraph([{ code: 'NO_TRIGGER', message: 'published version has no trigger' }]);
+
+    const runId = newRunId();
+    db.prepare(
+      `INSERT INTO workflow_runs
+         (id, workflow_id, workflow_version, definition_snapshot, guardrails_snapshot, content_hash,
+          trigger_kind, trigger_key, status, cursor_node_id, context_json, next_wake_at, deadline_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, 0, ?, ?)`,
+    ).run(
+      runId, wf.id, ver.version, ver.definition_json, ver.guardrails_json, ver.content_hash,
+      req.triggerKind, req.triggerKey, trigger.id, JSON.stringify(EMPTY_RUN_CONTEXT),
+      now + guardrails.maxRunMinutes * 60_000, now,
     );
-    v.order.forEach((node, index) => {
-      insertStep.run(
-        `step_${nanoid(12)}`,
-        runId,
-        node.id,
-        index,
-        node.type,
-        node.label,
-        `${runId}:${node.id}`, // idempotency key: written before any attempt, never changes
-        node.config.providerIdempotent ? 1 : 0,
-        node.config.maxAttempts,
-        node.config.backoffMs,
-      );
-    });
-
     appendEvent(db, {
-      runId,
-      type: 'RUN_CREATED',
-      payload: { triggerKey: req.triggerKey, workflowId: wf.id, workflowVersion: wf.version, steps: v.order.map((n) => n.id) },
+      runId, type: 'RUN_CREATED',
+      payload: { workflowId: wf.id, version: ver.version, contentHash: ver.content_hash, triggerKind: req.triggerKind, triggerKey: req.triggerKey },
       now,
     });
     return { runId, deduplicated: false };
   });
 }
 
+export function getRun(db: DB, runId: string): RunRow | undefined {
+  return db.prepare(`SELECT * FROM workflow_runs WHERE id = ?`).get(runId) as RunRow | undefined;
+}
+
 // ---------------------------------------------------------------------------
-// §6.2 Claim
+// §7.1 Claim + heartbeat
 // ---------------------------------------------------------------------------
 
+/**
+ * Oldest claimable run first: status IN (PENDING, RUNNING, WAITING), next_wake_at <= now, lease free or expired.
+ * lease_epoch+1 in the same tx; LEASE_CLAIMED / LEASE_RECLAIMED.
+ */
 export function claimRun(db: DB, worker: WorkerIdent, now: number, ttlMs: number): Claim | null {
   return withImmediateTx(db, () => {
     const cand = db
       .prepare(
-        `SELECT id, lease_owner, last_worker_id FROM workflow_runs
-          WHERE status IN ('PENDING','RUNNING')
+        `SELECT id, lease_owner, last_worker_id, raid_index FROM workflow_runs
+          WHERE status IN ('PENDING','RUNNING','WAITING')
             AND next_wake_at <= ?
             AND (lease_expires_at IS NULL OR lease_expires_at < ?)
           ORDER BY created_at LIMIT 1`,
       )
-      .get(now, now) as { id: string; lease_owner: string | null; last_worker_id: string | null } | undefined;
+      .get(now, now) as { id: string; lease_owner: string | null; last_worker_id: string | null; raid_index: number } | undefined;
     if (!cand) return null;
 
     const epoch = db
       .prepare(
         `UPDATE workflow_runs
-            SET status='RUNNING', lease_owner=?, lease_epoch=lease_epoch+1,
-                lease_expires_at=?, last_worker_id=?, started_at=COALESCE(started_at, ?)
-          WHERE id=?
+            SET lease_owner = ?, lease_epoch = lease_epoch + 1, lease_expires_at = ?, last_worker_id = ?
+          WHERE id = ?
           RETURNING lease_epoch`,
       )
       .pluck()
-      .get(worker.workerId, now + ttlMs, worker.workerId, now, cand.id) as number;
+      .get(worker.workerId, now + ttlMs, worker.workerId, cand.id) as number;
 
     const claim: Claim = {
       runId: cand.id,
@@ -269,16 +554,12 @@ export function claimRun(db: DB, worker: WorkerIdent, now: number, ttlMs: number
     appendEvent(
       db,
       claim.reclaimed
-        ? leaseEvent(claim, 'LEASE_RECLAIMED', { payload: { previousOwner: cand.lease_owner }, now })
-        : leaseEvent(claim, 'LEASE_CLAIMED', { payload: { previousWorker: cand.last_worker_id }, now }),
+        ? leaseEvent(claim, 'LEASE_RECLAIMED', { raidIndex: cand.raid_index, payload: { previousOwner: cand.lease_owner, workerId: worker.workerId }, now })
+        : leaseEvent(claim, 'LEASE_CLAIMED', { raidIndex: cand.raid_index, payload: { previousWorker: cand.last_worker_id, workerId: worker.workerId }, now }),
     );
     return claim;
   });
 }
-
-// ---------------------------------------------------------------------------
-// §6.3 Heartbeat
-// ---------------------------------------------------------------------------
 
 export type HeartbeatResult = 'OK' | 'FENCED' | 'RELEASED';
 
@@ -290,8 +571,8 @@ export function heartbeat(db: DB, ctx: LeaseCtx, now: number, ttlMs: number): He
   return withImmediateTx(db, () => {
     db.prepare(`UPDATE workers SET heartbeat_at = ? WHERE id = ?`).run(now, ctx.workerId);
     const changed = db
-      .prepare(`UPDATE workflow_runs SET lease_expires_at = ? WHERE id = ? AND lease_epoch = ? AND lease_owner IS NOT NULL`)
-      .run(now + ttlMs, ctx.runId, ctx.epoch).changes;
+      .prepare(`UPDATE workflow_runs SET lease_expires_at = ? WHERE id = ? AND lease_owner = ? AND lease_epoch = ?`)
+      .run(now + ttlMs, ctx.runId, ctx.workerId, ctx.epoch).changes;
     if (changed === 1) return 'OK';
     const cur = db.prepare(`SELECT lease_epoch FROM workflow_runs WHERE id = ?`).pluck().get(ctx.runId) as number | undefined;
     if (cur === ctx.epoch) return 'RELEASED';
@@ -300,533 +581,544 @@ export function heartbeat(db: DB, ctx: LeaseCtx, now: number, ttlMs: number): He
   });
 }
 
-// ---------------------------------------------------------------------------
-// §5 Step transitions — the only writers of step_executions.status
-// ---------------------------------------------------------------------------
-
-/** Engine (lease-holder) transitions, per the §5 state diagram. */
-const ENGINE_TRANSITIONS: Record<StepStatus, readonly StepStatus[]> = {
-  PENDING: ['RUNNING'],
-  RETRYING: ['RUNNING'],
-  RUNNING: ['RUNNING', 'COMPLETED', 'RETRYING', 'FAILED', 'NEEDS_ATTENTION'],
-  COMPLETED: ['COMPLETED'], // reuse bookkeeping only; never backwards
-  FAILED: [],
-  NEEDS_ATTENTION: [],
-};
-
-/** Operator transitions (§5): Retry anyway, Mark done, Resume from failed step. */
-const OPERATOR_TRANSITIONS: Record<StepStatus, readonly StepStatus[]> = {
-  PENDING: [],
-  RETRYING: [],
-  RUNNING: [],
-  COMPLETED: [],
-  FAILED: ['RETRYING'],
-  NEEDS_ATTENTION: ['RETRYING', 'COMPLETED'],
-};
-
-export interface StepPatch {
-  incrementAttempt?: boolean;
-  incrementReused?: boolean;
-  dispatchedAt?: number | null;
-  startedAtIfNull?: number;
-  completedAt?: number | null;
-  outputJson?: string | null;
-  lastError?: string | null;
-  errorClass?: ErrorClass | null;
-  dedupedOnRetry?: 0 | 1;
-}
-
-function buildSet(to: StepStatus, patch: StepPatch): { sql: string; params: unknown[] } {
-  const sets = ['status = ?'];
-  const params: unknown[] = [to];
-  if (patch.incrementAttempt) sets.push('attempt = attempt + 1');
-  if (patch.incrementReused) sets.push('reused_count = reused_count + 1');
-  if (patch.dispatchedAt !== undefined) (sets.push('dispatched_at = ?'), params.push(patch.dispatchedAt));
-  if (patch.startedAtIfNull !== undefined) (sets.push('started_at = COALESCE(started_at, ?)'), params.push(patch.startedAtIfNull));
-  if (patch.completedAt !== undefined) (sets.push('completed_at = ?'), params.push(patch.completedAt));
-  if (patch.outputJson !== undefined) (sets.push('output_json = ?'), params.push(patch.outputJson));
-  if (patch.lastError !== undefined) (sets.push('last_error = ?'), params.push(patch.lastError));
-  if (patch.errorClass !== undefined) (sets.push('error_class = ?'), params.push(patch.errorClass));
-  if (patch.dedupedOnRetry !== undefined) (sets.push('deduped_on_retry = ?'), params.push(patch.dedupedOnRetry));
-  return { sql: sets.join(', '), params };
-}
-
-function assertAllowed(table: Record<StepStatus, readonly StepStatus[]>, from: readonly StepStatus[], to: StepStatus): void {
-  if (from.length === 0) throw new InvalidTransitionOrFenced('transition needs at least one source status');
-  for (const f of from) {
-    if (!table[f].includes(to)) throw new InvalidTransitionOrFenced(`illegal step transition ${f} → ${to}`);
-  }
-}
-
-/**
- * Epoch-guarded step transition (§5). Must run inside the caller's transaction, together with its event.
- * Throws InvalidTransitionOrFenced if the transition is illegal, the step is not in `from`, or the lease epoch moved on.
- */
-export function transitionStep(
-  db: DB,
-  runId: string,
-  nodeId: string,
-  from: readonly StepStatus[],
-  to: StepStatus,
-  epoch: number,
-  patch: StepPatch = {},
-): StepRow {
-  if (!db.inTransaction) throw new Error('transitionStep must run inside a transaction');
-  assertAllowed(ENGINE_TRANSITIONS, from, to);
-  const set = buildSet(to, patch);
-  const row = db
-    .prepare(
-      `UPDATE step_executions SET ${set.sql}
-        WHERE run_id = ? AND node_id = ? AND status IN (${from.map(() => '?').join(',')})
-          AND EXISTS (SELECT 1 FROM workflow_runs WHERE id = ? AND lease_epoch = ?)
-        RETURNING *`,
-    )
-    .get(...set.params, runId, nodeId, ...from, runId, epoch) as StepRow | undefined;
-  if (!row) throw new InvalidTransitionOrFenced(`step ${runId}:${nodeId} not in [${from.join(',')}] or lease epoch ${epoch} is stale`);
-  return row;
-}
-
-/**
- * Operator step transition (§5): no epoch check, but the run must not hold a live lease.
- * Must run inside the caller's transaction.
- */
-export function transitionStepOperator(
-  db: DB,
-  runId: string,
-  nodeId: string,
-  from: readonly StepStatus[],
-  to: StepStatus,
-  now: number,
-  patch: StepPatch = {},
-): StepRow {
-  if (!db.inTransaction) throw new Error('transitionStepOperator must run inside a transaction');
-  assertAllowed(OPERATOR_TRANSITIONS, from, to);
-  const set = buildSet(to, patch);
-  const row = db
-    .prepare(
-      `UPDATE step_executions SET ${set.sql}
-        WHERE run_id = ? AND node_id = ? AND status IN (${from.map(() => '?').join(',')})
-          AND EXISTS (SELECT 1 FROM workflow_runs WHERE id = ? AND (lease_owner IS NULL OR lease_expires_at IS NULL OR lease_expires_at < ?))
-        RETURNING *`,
-    )
-    .get(...set.params, runId, nodeId, ...from, runId, now) as StepRow | undefined;
-  if (!row) throw new InvalidTransitionOrFenced(`step ${runId}:${nodeId} not in [${from.join(',')}] or the run holds a live lease`);
-  return row;
-}
-
-/** Epoch-guarded run update; throws if we no longer hold the epoch. Tx-internal. */
-function updateRunGuarded(db: DB, ctx: LeaseCtx, setSql: string, params: unknown[], extraWhere = ''): void {
-  const changed = db
-    .prepare(`UPDATE workflow_runs SET ${setSql} WHERE id = ? AND lease_epoch = ? ${extraWhere}`)
-    .run(...params, ctx.runId, ctx.epoch).changes;
-  if (changed !== 1) throw new InvalidTransitionOrFenced(`run ${ctx.runId}: lease epoch ${ctx.epoch} is stale or run state changed`);
-}
-
-const RELEASE_LEASE = 'lease_owner = NULL, lease_expires_at = NULL';
-
-// ---------------------------------------------------------------------------
-// §6.4 Step operations (each = one IMMEDIATE tx with its events)
-// ---------------------------------------------------------------------------
-
-/** COMPLETED step seen by a later claim: reused_count += 1, STEP_REUSED. */
-export function markStepReused(db: DB, ctx: LeaseCtx, nodeId: string, now: number = Date.now()): StepRow {
+/** status RUNNING, wait_reason NULL, started_at if null. RUN_STARTED on the first start, else RUN_RESUMED. */
+export function markRunning(db: DB, ctx: LeaseCtx, now: number = Date.now()): RunRow {
   return withImmediateTx(db, () => {
-    const row = transitionStep(db, ctx.runId, nodeId, ['COMPLETED'], 'COMPLETED', ctx.epoch, { incrementReused: true });
-    appendEvent(db, leaseEvent(ctx, 'STEP_REUSED', { nodeId, attempt: row.attempt, payload: { reusedCount: row.reused_count }, now }));
-    return row;
-  });
-}
-
-/**
- * dispatch step 1: status RUNNING, attempt+1, dispatched_at=now. Commits BEFORE the external call.
- * `recovering` = the step was RUNNING under a dead worker; STEP_RECOVERING is recorded first.
- */
-export function startStep(db: DB, ctx: LeaseCtx, nodeId: string, opts: { recovering?: boolean; now?: number } = {}): StepRow {
-  const now = opts.now ?? Date.now();
-  return withImmediateTx(db, () => {
-    if (opts.recovering) {
-      const prev = db
-        .prepare(`SELECT attempt, idempotency_key FROM step_executions WHERE run_id = ? AND node_id = ?`)
-        .get(ctx.runId, nodeId) as { attempt: number; idempotency_key: string } | undefined;
-      appendEvent(
-        db,
-        leaseEvent(ctx, 'STEP_RECOVERING', { nodeId, attempt: prev?.attempt ?? null, payload: { idempotencyKey: prev?.idempotency_key }, now }),
-      );
-    }
-    const from: StepStatus[] = opts.recovering ? ['RUNNING'] : ['PENDING', 'RETRYING'];
-    const row = transitionStep(db, ctx.runId, nodeId, from, 'RUNNING', ctx.epoch, {
-      incrementAttempt: true,
-      dispatchedAt: now,
-      startedAtIfNull: now,
-    });
-    appendEvent(
-      db,
-      leaseEvent(ctx, 'STEP_STARTED', { nodeId, attempt: row.attempt, payload: { idempotencyKey: row.idempotency_key }, now }),
-    );
-    return row;
-  });
-}
-
-/** dispatch step 3: RUNNING → COMPLETED with output. STEP_DEDUPED (if replayed) then STEP_COMPLETED. */
-export function completeStep(
-  db: DB,
-  ctx: LeaseCtx,
-  nodeId: string,
-  result: { output: unknown; replayed: boolean },
-  now: number = Date.now(),
-): StepRow {
-  return withImmediateTx(db, () => {
-    const row = transitionStep(db, ctx.runId, nodeId, ['RUNNING'], 'COMPLETED', ctx.epoch, {
-      outputJson: JSON.stringify(result.output ?? null),
-      completedAt: now,
-      dedupedOnRetry: result.replayed ? 1 : 0,
-      lastError: null,
-      errorClass: null,
-    });
-    if (result.replayed) {
-      appendEvent(db, leaseEvent(ctx, 'STEP_DEDUPED', { nodeId, attempt: row.attempt, payload: { idempotencyKey: row.idempotency_key }, now }));
-    }
-    appendEvent(db, leaseEvent(ctx, 'STEP_COMPLETED', { nodeId, attempt: row.attempt, payload: { replayed: result.replayed }, now }));
-    return row;
-  });
-}
-
-/** RETRYABLE error with attempts left: step RETRYING, run sleeps until now+delay and RELEASES the lease. */
-export function scheduleRetry(
-  db: DB,
-  ctx: LeaseCtx,
-  nodeId: string,
-  info: { error: string; errorClass: ErrorClass; delayMs: number },
-  now: number = Date.now(),
-): StepRow {
-  return withImmediateTx(db, () => {
-    const row = transitionStep(db, ctx.runId, nodeId, ['RUNNING'], 'RETRYING', ctx.epoch, {
-      lastError: info.error,
-      errorClass: info.errorClass,
-    });
-    updateRunGuarded(db, ctx, `next_wake_at = ?, ${RELEASE_LEASE}`, [now + info.delayMs]);
-    appendEvent(
-      db,
-      leaseEvent(ctx, 'STEP_RETRY_SCHEDULED', {
-        nodeId,
-        attempt: row.attempt,
-        payload: { attempt: row.attempt, maxAttempts: row.max_attempts, delayMs: info.delayMs, wakeAt: now + info.delayMs, error: info.error },
-        now,
-      }),
-    );
-    return row;
-  });
-}
-
-/** PERMANENT error or attempts exhausted: step FAILED, run FAILED, lease released. */
-export function failStep(
-  db: DB,
-  ctx: LeaseCtx,
-  nodeId: string,
-  info: { error: string; errorClass: ErrorClass },
-  now: number = Date.now(),
-): StepRow {
-  return withImmediateTx(db, () => {
-    const row = transitionStep(db, ctx.runId, nodeId, ['RUNNING'], 'FAILED', ctx.epoch, {
-      lastError: info.error,
-      errorClass: info.errorClass,
-      completedAt: now,
-    });
-    const message = `${row.step_label}: ${info.errorClass}: ${info.error}`;
-    updateRunGuarded(db, ctx, `status = 'FAILED', error_message = ?, ${RELEASE_LEASE}`, [message]);
-    appendEvent(
-      db,
-      leaseEvent(ctx, 'STEP_FAILED', {
-        nodeId,
-        attempt: row.attempt,
-        payload: { error: info.error, errorClass: info.errorClass, attempt: row.attempt, maxAttempts: row.max_attempts },
-        now,
-      }),
-    );
-    appendEvent(db, leaseEvent(ctx, 'RUN_FAILED', { payload: { nodeId, error: message }, now }));
-    return row;
-  });
-}
-
-/** Outcome unknown for a keyless provider: step + run NEEDS_ATTENTION, lease released. */
-export function markNeedsAttention(db: DB, ctx: LeaseCtx, nodeId: string, info: { error: string }, now: number = Date.now()): StepRow {
-  return withImmediateTx(db, () => {
-    const row = transitionStep(db, ctx.runId, nodeId, ['RUNNING'], 'NEEDS_ATTENTION', ctx.epoch, {
-      lastError: info.error,
-      errorClass: 'UNCERTAIN',
-    });
-    const message = `${row.step_label}: outcome unknown — ${info.error}`;
-    updateRunGuarded(db, ctx, `status = 'NEEDS_ATTENTION', error_message = ?, ${RELEASE_LEASE}`, [message]);
-    appendEvent(db, leaseEvent(ctx, 'STEP_OUTCOME_UNKNOWN', { nodeId, attempt: row.attempt, payload: { error: info.error }, now }));
-    appendEvent(db, leaseEvent(ctx, 'RUN_NEEDS_ATTENTION', { payload: { nodeId, error: message }, now }));
-    return row;
-  });
-}
-
-/** finalize: run → COMPLETED, lease released. Refuses unless every step is COMPLETED. */
-export function completeRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): void {
-  withImmediateTx(db, () => {
-    updateRunGuarded(
-      db,
-      ctx,
-      `status = 'COMPLETED', completed_at = ?, error_message = NULL, ${RELEASE_LEASE}`,
-      [now],
-      `AND status = 'RUNNING' AND NOT EXISTS (SELECT 1 FROM step_executions WHERE run_id = workflow_runs.id AND status <> 'COMPLETED')`,
-    );
-    appendEvent(db, leaseEvent(ctx, 'RUN_COMPLETED', { now }));
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Operator actions (§7 resume / mark-done) — no epoch, but never while a lease is live
-// ---------------------------------------------------------------------------
-
-export class RunNotFound extends Error {
-  override readonly name = 'RunNotFound';
-}
-
-function assertNoLiveLease(r: RunRow, now: number): void {
-  if (r.lease_owner !== null && r.lease_expires_at !== null && r.lease_expires_at >= now) {
-    throw new InvalidTransitionOrFenced(`run ${r.id} is held by ${r.lease_owner}; try again when the lease is released`);
-  }
-}
-
-/** POST /api/runs/:id/resume — FAILED/NEEDS_ATTENTION step → RETRYING, run → RUNNING, next_wake_at=now. */
-export function operatorResume(db: DB, runId: string, now: number = Date.now()): { nodeIds: string[] } {
-  return withImmediateTx(db, () => {
-    const r = getRun(db, runId);
-    if (!r) throw new RunNotFound(`run "${runId}" not found`);
-    if (r.status !== 'FAILED' && r.status !== 'NEEDS_ATTENTION') {
-      throw new InvalidTransitionOrFenced(`run ${runId} is ${r.status}; only FAILED or NEEDS_ATTENTION runs can be resumed`);
-    }
-    assertNoLiveLease(r, now);
-    const stuck = getRunSteps(db, runId).filter((s) => s.status === 'FAILED' || s.status === 'NEEDS_ATTENTION');
-    if (stuck.length === 0) throw new InvalidTransitionOrFenced(`run ${runId} has no FAILED or NEEDS_ATTENTION step`);
-    for (const s of stuck) {
-      transitionStepOperator(db, runId, s.node_id, [s.status], 'RETRYING', now, { completedAt: null });
+    const run = assertLease(db, ctx);
+    if (!['PENDING', 'RUNNING', 'WAITING'].includes(run.status)) {
+      throw new InvalidTransitionOrFenced(`run ${ctx.runId} is ${run.status}; cannot mark RUNNING`);
     }
     db.prepare(
-      `UPDATE workflow_runs SET status = 'RUNNING', next_wake_at = ?, error_message = NULL, completed_at = NULL
-        WHERE id = ? AND status IN ('FAILED','NEEDS_ATTENTION')`,
-    ).run(now, runId);
-    const nodeIds = stuck.map((s) => s.node_id);
-    appendEvent(db, { runId, type: 'OPERATOR_RESUME', payload: { nodeIds, fromRunStatus: r.status }, now });
-    return { nodeIds };
+      `UPDATE workflow_runs SET status = 'RUNNING', wait_reason = NULL, started_at = COALESCE(started_at, ?) WHERE id = ?`,
+    ).run(now, ctx.runId);
+    appendEvent(db, leaseEvent(ctx, run.started_at === null ? 'RUN_STARTED' : 'RUN_RESUMED', {
+      raidIndex: run.raid_index, payload: { fromStatus: run.status }, now,
+    }));
+    return getRun(db, ctx.runId)!;
   });
 }
 
-/** POST /api/runs/:id/steps/:nodeId/mark-done — NEEDS_ATTENTION → COMPLETED; the run continues with later steps. */
-export function operatorMarkDone(db: DB, runId: string, nodeId: string, now: number = Date.now()): void {
-  withImmediateTx(db, () => {
-    const r = getRun(db, runId);
-    if (!r) throw new RunNotFound(`run "${runId}" not found`);
-    assertNoLiveLease(r, now);
-    transitionStepOperator(db, runId, nodeId, ['NEEDS_ATTENTION'], 'COMPLETED', now, {
-      completedAt: now,
-      outputJson: JSON.stringify({ markedDone: true }),
-    });
-    const stillStuck = getRunSteps(db, runId).some((s) => s.status === 'FAILED' || s.status === 'NEEDS_ATTENTION');
-    if (!stillStuck && r.status === 'NEEDS_ATTENTION') {
-      db.prepare(`UPDATE workflow_runs SET status = 'RUNNING', next_wake_at = ?, error_message = NULL WHERE id = ?`).run(now, runId);
-    }
-    appendEvent(db, { runId, type: 'OPERATOR_MARK_DONE', nodeId, payload: { resumedRun: !stillStuck }, now });
-  });
+export function pauseRequested(db: DB, runId: string): boolean {
+  return (db.prepare(`SELECT pause_requested FROM workflow_runs WHERE id = ?`).pluck().get(runId) as number | undefined) === 1;
 }
 
 // ---------------------------------------------------------------------------
-// Workflows (§7 workflow CRUD)
+// Raids (tx-internal helpers + reads)
 // ---------------------------------------------------------------------------
 
-interface WorkflowRow {
-  id: string;
-  name: string;
-  version: number;
-  definition_json: string;
-  created_at: number;
-  updated_at: number;
+/** §7.3 rule 5: create the raid row as IN_PROGRESS with RAID_STARTED if it does not exist. Tx-internal. */
+function ensureRaid(db: DB, ctx: LeaseCtx, raidIndex: number, now: number): void {
+  const info = db
+    .prepare(
+      `INSERT INTO raid_iterations (run_id, raid_index, status, started_at) VALUES (?, ?, 'IN_PROGRESS', ?)
+       ON CONFLICT (run_id, raid_index) DO NOTHING`,
+    )
+    .run(ctx.runId, raidIndex, now);
+  if (info.changes === 1) appendEvent(db, leaseEvent(ctx, 'RAID_STARTED', { raidIndex, payload: { raidIndex }, now }));
 }
 
-const toWorkflow = (w: WorkflowRow): Workflow => ({
-  id: w.id,
-  name: w.name,
-  version: w.version,
-  definition: JSON.parse(w.definition_json) as WorkflowDef,
-  createdAt: w.created_at,
-  updatedAt: w.updated_at,
-});
-
-export function listWorkflows(db: DB): Workflow[] {
-  return (db.prepare(`SELECT * FROM workflows ORDER BY created_at, id`).all() as WorkflowRow[]).map(toWorkflow);
+/** §7.3 rule 6: raidDelta is ADDED to the raid row. Tx-internal. */
+function addRaidDelta(db: DB, runId: string, raidIndex: number, d: RaidDelta): void {
+  db.prepare(
+    `UPDATE raid_iterations SET
+        searches = searches + ?, skips = skips + ?, loot_gold = loot_gold + ?, loot_elixir = loot_elixir + ?,
+        loot_dark = loot_dark + ?, trophies_delta = trophies_delta + ?, stars = stars + ?,
+        walls_upgraded = walls_upgraded + ?, gems_spent = gems_spent + ?
+      WHERE run_id = ? AND raid_index = ?`,
+  ).run(
+    d.searches ?? 0, d.skips ?? 0, d.lootGold ?? 0, d.lootElixir ?? 0, d.lootDark ?? 0, d.trophiesDelta ?? 0,
+    d.stars ?? 0, d.wallsUpgraded ?? 0, d.gemsSpent ?? 0, runId, raidIndex,
+  );
 }
 
-export function getWorkflow(db: DB, id: string): Workflow | undefined {
-  const w = db.prepare(`SELECT * FROM workflows WHERE id = ?`).get(id) as WorkflowRow | undefined;
-  return w ? toWorkflow(w) : undefined;
+export function getRaids(db: DB, runId: string): RaidIterationRow[] {
+  return db.prepare(`SELECT * FROM raid_iterations WHERE run_id = ? ORDER BY raid_index`).all(runId) as RaidIterationRow[];
 }
 
-/** Validates, then stores the definition and bumps the version. In-flight runs keep their snapshot. */
-export function updateWorkflow(db: DB, id: string, upd: { name?: string; definition: unknown }, now: number = Date.now()): Workflow {
-  const v = validateDefinition(upd.definition);
-  if (!v.ok) throw new InvalidDefinition(v.errors);
-  return withImmediateTx(db, () => {
-    const changed = db
-      .prepare(
-        `UPDATE workflows SET name = COALESCE(?, name), definition_json = ?, version = version + 1, updated_at = ? WHERE id = ?`,
-      )
-      .run(upd.name ?? null, JSON.stringify(v.definition), now, id).changes;
-    if (changed === 0) throw new WorkflowNotFound(`workflow "${id}" not found`);
-    return getWorkflow(db, id)!;
-  });
+/** raid_iterations COMPLETED, ascending. */
+export function completedRaids(db: DB, runId: string): number[] {
+  return db
+    .prepare(`SELECT raid_index FROM raid_iterations WHERE run_id = ? AND status = 'COMPLETED' ORDER BY raid_index`)
+    .pluck()
+    .all(runId) as number[];
 }
 
 // ---------------------------------------------------------------------------
-// Worker registry (§4.1 workers table, §6.8)
+// §5.1 Steps
 // ---------------------------------------------------------------------------
+
+export function getStep(db: DB, runId: string, raidIndex: number, searchAttempt: number, nodeId: string): StepRow | undefined {
+  return db
+    .prepare(`SELECT * FROM step_executions WHERE run_id = ? AND raid_index = ? AND search_attempt = ? AND node_id = ?`)
+    .get(runId, raidIndex, searchAttempt, nodeId) as StepRow | undefined;
+}
+
+export function getStepById(db: DB, stepId: string): StepRow | undefined {
+  return db.prepare(`SELECT * FROM step_executions WHERE id = ?`).get(stepId) as StepRow | undefined;
+}
+
+export function getRunSteps(db: DB, runId: string): StepRow[] {
+  return db.prepare(`SELECT * FROM step_executions WHERE run_id = ? ORDER BY started_at, rowid`).all(runId) as StepRow[];
+}
+
+export interface StartStepInput {
+  node: { id: string; kind: NodeKind; label: string };
+  raidIndex: number;
+  searchAttempt: number;
+  /** The row existed but was not COMPLETED (crash / retry): emit STEP_RECOVERING first. */
+  recovering?: boolean;
+  maxAttempts?: number;
+}
 
 /**
- * Register a booting worker and record WORKER_STARTED on every active run, in one tx.
- * (execution_events.run_id is NOT NULL, so the boot event is attached to the runs it may pick up.)
+ * ONE tx: insert or update the step row as RUNNING with attempt+1 (keeping output_json and intents),
+ * create the raid row if needed, and append STEP_STARTED (after STEP_RECOVERING when recovering).
  */
-export function registerWorker(db: DB, worker: WorkerIdent, now: number = Date.now()): string[] {
+export function startStep(db: DB, ctx: LeaseCtx, s: StartStepInput, now: number = Date.now()): StepRow {
   return withImmediateTx(db, () => {
+    assertLease(db, ctx);
+    ensureRaid(db, ctx, s.raidIndex, now);
+    const key = stepKeyOf(ctx.runId, s.raidIndex, s.searchAttempt, s.node.id);
+    const prev = getStep(db, ctx.runId, s.raidIndex, s.searchAttempt, s.node.id);
+    if (prev?.status === 'COMPLETED') {
+      throw new InvalidTransitionOrFenced(`step ${key} is COMPLETED; reuse it instead of starting it again`);
+    }
+    if (prev) {
+      if (s.recovering) {
+        appendEvent(db, leaseEvent(ctx, 'STEP_RECOVERING', {
+          raidIndex: s.raidIndex, nodeId: s.node.id,
+          payload: { stepKey: key, previousAttempt: prev.attempt, previousStatus: prev.status, previousEpoch: prev.lease_epoch }, now,
+        }));
+      }
+      db.prepare(
+        `UPDATE step_executions
+            SET status = 'RUNNING', attempt = attempt + 1, worker_pid = ?, lease_epoch = ?, completed_at = NULL
+          WHERE id = ?`,
+      ).run(ctx.pid, ctx.epoch, prev.id);
+    } else {
+      db.prepare(
+        `INSERT INTO step_executions
+           (id, run_id, raid_index, search_attempt, node_id, node_kind, label, step_key, status, attempt, max_attempts,
+            worker_pid, lease_epoch, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RUNNING', 1, ?, ?, ?, ?)`,
+      ).run(
+        newStepId(), ctx.runId, s.raidIndex, s.searchAttempt, s.node.id, s.node.kind, s.node.label, key,
+        s.maxAttempts ?? 4, ctx.pid, ctx.epoch, now,
+      );
+    }
+    const row = getStep(db, ctx.runId, s.raidIndex, s.searchAttempt, s.node.id)!;
+    appendEvent(db, leaseEvent(ctx, 'STEP_STARTED', {
+      raidIndex: s.raidIndex, nodeId: s.node.id,
+      payload: { stepKey: key, attempt: row.attempt, kind: s.node.kind, label: s.node.label, searchAttempt: s.searchAttempt }, now,
+    }));
+    return row;
+  });
+}
+
+/** COMPLETED step seen at the cursor (checkpoint memoization): reused_count+1, STEP_REUSED. */
+export function markStepReused(db: DB, ctx: LeaseCtx, stepId: string, now: number = Date.now()): StepRow {
+  return withImmediateTx(db, () => {
+    assertLease(db, ctx);
+    const changed = db
+      .prepare(`UPDATE step_executions SET reused_count = reused_count + 1 WHERE id = ? AND run_id = ? AND status = 'COMPLETED'`)
+      .run(stepId, ctx.runId).changes;
+    if (changed !== 1) throw new InvalidTransitionOrFenced(`step ${stepId} is not a COMPLETED step of run ${ctx.runId}`);
+    const row = getStepById(db, stepId)!;
+    appendEvent(db, leaseEvent(ctx, 'STEP_REUSED', {
+      raidIndex: row.raid_index, nodeId: row.node_id,
+      payload: { stepKey: row.step_key, reusedCount: row.reused_count, branchTaken: row.branch_taken }, now,
+    }));
+    return row;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// §5.1 Intents (one row per irreversible game action, written BEFORE the tap)
+// ---------------------------------------------------------------------------
+
+export interface RecordIntentInput {
+  step: Pick<StepRow, 'id' | 'step_key' | 'raid_index' | 'node_id'>;
+  n: number;
+  action: IntentAction;
+  target: TapTarget;
+  points: { x: number; y: number }[];
+}
+
+export function getIntent(db: DB, intentKey: string): IntentRow | undefined {
+  return db.prepare(`SELECT * FROM action_intents WHERE intent_key = ?`).get(intentKey) as IntentRow | undefined;
+}
+
+export function getRunIntents(db: DB, runId: string): IntentRow[] {
+  return db.prepare(`SELECT * FROM action_intents WHERE run_id = ? ORDER BY created_at, rowid`).all(runId) as IntentRow[];
+}
+
+/**
+ * ONE tx: insert the action_intents row as INTENT and append INTENT_RECORDED.
+ * A NOT_APPLIED row with the same key is re-armed for the single same-key re-send (§7.5); an APPLIED or
+ * AMBIGUOUS row is never re-armed (InvalidTransitionOrFenced); an INTENT row is returned unchanged.
+ */
+export function recordIntent(db: DB, ctx: LeaseCtx, i: RecordIntentInput, now: number = Date.now()): IntentRow {
+  return withImmediateTx(db, () => {
+    assertLease(db, ctx);
+    const key = intentKeyOf(i.step.step_key, i.n);
+    const prev = getIntent(db, key);
+    if (prev) {
+      if (prev.status === 'INTENT') return prev;
+      if (prev.status !== 'NOT_APPLIED') {
+        throw new InvalidTransitionOrFenced(`intent ${key} is ${prev.status}; it cannot be re-sent`);
+      }
+      db.prepare(
+        `UPDATE action_intents SET status = 'INTENT', verdict_source = NULL, resolved_at = NULL, lease_epoch = ?, points_json = ?
+          WHERE intent_key = ?`,
+      ).run(ctx.epoch, JSON.stringify(i.points), key);
+    } else {
+      db.prepare(
+        `INSERT INTO action_intents
+           (intent_key, run_id, step_id, raid_index, action, target, points_json, status, lease_epoch, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'INTENT', ?, ?)`,
+      ).run(key, ctx.runId, i.step.id, i.step.raid_index, i.action, i.target, JSON.stringify(i.points), ctx.epoch, now);
+    }
+    appendEvent(db, leaseEvent(ctx, 'INTENT_RECORDED', {
+      raidIndex: i.step.raid_index, nodeId: i.step.node_id,
+      payload: { intentKey: key, action: i.action, target: i.target, points: i.points.length, resend: prev !== undefined }, now,
+    }));
+    return getIntent(db, key)!;
+  });
+}
+
+export interface ResolveIntentInput {
+  status: Exclude<IntentStatus, 'INTENT'>;
+  verdictSource: VerdictSource;
+  replayed: boolean;
+  result: unknown;
+  /** Required for LEDGER / SCREEN verdicts (INTENT_RECONCILED payload). */
+  screen?: ScreenId;
+}
+
+/**
+ * ONE tx: INTENT → APPLIED / NOT_APPLIED / AMBIGUOUS and append the event:
+ * RESPONSE → INTENT_APPLIED (payload carries the status); LEDGER / SCREEN → INTENT_RECONCILED;
+ * plus INTENT_REPLAYED_BY_GAME when the game answered replayed:true.
+ */
+export function resolveIntent(db: DB, ctx: LeaseCtx, intentKey: string, r: ResolveIntentInput, now: number = Date.now()): IntentRow {
+  return withImmediateTx(db, () => {
+    assertLease(db, ctx);
+    const prev = getIntent(db, intentKey);
+    if (!prev || prev.run_id !== ctx.runId) throw new InvalidTransitionOrFenced(`intent ${intentKey} not found in run ${ctx.runId}`);
+    if (prev.status !== 'INTENT') throw new InvalidTransitionOrFenced(`intent ${intentKey} is ${prev.status}, not INTENT`);
+    db.prepare(
+      `UPDATE action_intents
+          SET status = ?, verdict_source = ?, replayed = MAX(replayed, ?), result_json = ?, resolved_at = ?
+        WHERE intent_key = ?`,
+    ).run(r.status, r.verdictSource, r.replayed ? 1 : 0, r.result === undefined ? null : JSON.stringify(r.result), now, intentKey);
+    const step = getStepById(db, prev.step_id);
+    const where = { raidIndex: prev.raid_index, nodeId: step?.node_id ?? null, now };
+    if (r.verdictSource === 'RESPONSE') {
+      appendEvent(db, leaseEvent(ctx, 'INTENT_APPLIED', {
+        ...where, payload: { intentKey, action: prev.action, status: r.status, applied: r.status === 'APPLIED' },
+      }));
+    } else {
+      if (!r.screen) throw new Error(`resolveIntent: a ${r.verdictSource} verdict needs the live screen`);
+      appendEvent(db, leaseEvent(ctx, 'INTENT_RECONCILED', {
+        ...where, payload: { intentKey, verdict: r.status, source: r.verdictSource, screen: r.screen },
+      }));
+    }
+    if (r.replayed) {
+      appendEvent(db, leaseEvent(ctx, 'INTENT_REPLAYED_BY_GAME', { ...where, payload: { intentKey, action: prev.action } }));
+    }
+    return getIntent(db, intentKey)!;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// §5.1 commitStep: the core atomic checkpoint
+// ---------------------------------------------------------------------------
+
+/** What a node handler produced (§7.2 NodeResult, minus engine-only fields), plus alerts to enqueue. */
+export interface CommitResult {
+  branch: string;
+  output: unknown;
+  guardrails: GuardrailDecision[];
+  obsBefore?: Observation;
+  obsAfter?: Observation;
+  frameBefore?: string;
+  frameAfter?: string;
+  sandbox?: SandboxResult;
+  reconcile?: ReconcileRecord[];
+  raidDelta?: RaidDelta;
+  wait?: { untilMs: number; reason: 'DELAY' };
+  alerts?: AlertSpec[];
+}
+
+/** The cursor after this step (§7.3 resolveNext). `completedRaid` = the raid that a `loop` just finished. */
+export interface CommitNext {
+  nodeId: string | null;
+  raidIndex: number;
+  searchAttempt: number;
+  consecutiveSkips: number;
+  context: RunContext;
+  completedRaid?: number;
+}
+
+/**
+ * ONE tx (§5.1): set the step COMPLETED with output, branch, observations, frames, guardrails and sandbox data;
+ * advance the run cursor (cursor_node_id, raid_index, search_attempt, consecutive_skips, context_json);
+ * upsert raid_iterations; append events; insert webhook_deliveries rows for alerts.
+ *
+ * With `r.wait`, the step stays RUNNING (output saved), the run goes WAITING / DELAY until `untilMs`, and the
+ * lease is released; the cursor does not move.
+ */
+export function commitStep(
+  db: DB,
+  ctx: LeaseCtx,
+  step: Pick<StepRow, 'id'>,
+  r: CommitResult,
+  next: CommitNext,
+  now: number = Date.now(),
+): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    const cur = getStepById(db, step.id);
+    if (!cur || cur.run_id !== ctx.runId) throw new InvalidTransitionOrFenced(`step ${step.id} not found in run ${ctx.runId}`);
+    if (cur.status !== 'RUNNING') throw new InvalidTransitionOrFenced(`step ${cur.step_key} is ${cur.status}, not RUNNING`);
+    const at = { raidIndex: cur.raid_index, nodeId: cur.node_id, now };
+    const wfName = workflowName(db, run.workflow_id);
+
+    if (r.wait) {
+      db.prepare(`UPDATE step_executions SET output_json = ?, guardrail_json = ? WHERE id = ?`)
+        .run(JSON.stringify(r.output ?? null), JSON.stringify(r.guardrails), cur.id);
+      db.prepare(
+        `UPDATE workflow_runs SET status = 'WAITING', wait_reason = 'DELAY', next_wake_at = ?, ${RELEASE_LEASE} WHERE id = ?`,
+      ).run(r.wait.untilMs, ctx.runId);
+      appendEvent(db, leaseEvent(ctx, 'RUN_WAITING', { ...at, payload: { reason: r.wait.reason, wakeAt: r.wait.untilMs, stepKey: cur.step_key } }));
+      return;
+    }
+
+    db.prepare(
+      `UPDATE step_executions SET
+          status = 'COMPLETED', branch_taken = ?, output_json = ?, obs_before_json = ?, obs_after_json = ?,
+          frame_before = ?, frame_after = ?, sandbox_json = ?, guardrail_json = ?,
+          reconcile_json = COALESCE(?, reconcile_json), last_error = NULL, error_class = NULL, completed_at = ?
+        WHERE id = ?`,
+    ).run(
+      r.branch,
+      JSON.stringify(r.output ?? null),
+      r.obsBefore ? JSON.stringify(r.obsBefore) : null,
+      r.obsAfter ? JSON.stringify(r.obsAfter) : null,
+      r.frameBefore ?? null,
+      r.frameAfter ?? null,
+      r.sandbox ? JSON.stringify(r.sandbox) : null,
+      JSON.stringify(r.guardrails),
+      r.reconcile ? JSON.stringify(r.reconcile) : null,
+      now,
+      cur.id,
+    );
+
+    ensureRaid(db, ctx, cur.raid_index, now);
+    if (r.raidDelta) addRaidDelta(db, ctx.runId, cur.raid_index, r.raidDelta);
+
+    if (r.branch !== 'out') {
+      appendEvent(db, leaseEvent(ctx, 'BRANCH_TAKEN', { ...at, payload: { stepKey: cur.step_key, branch: r.branch, next: next.nodeId } }));
+    }
+    const completedEventId = appendEvent(db, leaseEvent(ctx, 'STEP_COMPLETED', {
+      ...at, payload: { stepKey: cur.step_key, attempt: cur.attempt, branch: r.branch, next: next.nodeId },
+    }));
+
+    if (next.completedRaid !== undefined) {
+      const raid = next.completedRaid;
+      ensureRaid(db, ctx, raid, now);
+      db.prepare(
+        `UPDATE raid_iterations SET status = 'COMPLETED', completed_at = ? WHERE run_id = ? AND raid_index = ? AND status = 'IN_PROGRESS'`,
+      ).run(now, ctx.runId, raid);
+      const row = db.prepare(`SELECT * FROM raid_iterations WHERE run_id = ? AND raid_index = ?`).get(ctx.runId, raid) as RaidIterationRow;
+      const raidEventId = appendEvent(db, leaseEvent(ctx, 'RAID_COMPLETED', {
+        raidIndex: raid, nodeId: cur.node_id, now,
+        payload: {
+          raidIndex: raid, lootGold: row.loot_gold, lootElixir: row.loot_elixir, lootDark: row.loot_dark,
+          trophiesDelta: row.trophies_delta, stars: row.stars, wallsUpgraded: row.walls_upgraded, recovered: row.recovered === 1,
+        },
+      }));
+      enqueueAlert(db, {
+        kind: 'RAID_COMPLETED', eventId: raidEventId, runId: ctx.runId, workflowName: wfName,
+        title: `Raid ${raid} complete`,
+        description: `${row.stars}★ · +${row.loot_gold} gold · +${row.loot_elixir} elixir · +${row.loot_dark} dark`,
+        fields: [
+          { name: 'Trophies', value: String(row.trophies_delta), inline: true },
+          { name: 'Walls', value: String(row.walls_upgraded), inline: true },
+          { name: 'Recovered', value: row.recovered === 1 ? 'yes' : 'no', inline: true },
+        ],
+      }, ctx, now);
+    }
+
+    for (const a of r.alerts ?? []) {
+      enqueueAlert(db, { ...a, eventId: completedEventId, runId: ctx.runId, workflowName: wfName }, ctx, now);
+    }
+
+    db.prepare(
+      `UPDATE workflow_runs SET cursor_node_id = ?, raid_index = ?, search_attempt = ?, consecutive_skips = ?, context_json = ?
+        WHERE id = ?`,
+    ).run(next.nodeId, next.raidIndex, next.searchAttempt, next.consecutiveSkips, JSON.stringify(next.context), ctx.runId);
+  });
+}
+
+/** Move the cursor without completing a step (e.g. RECOVERY_RESEARCH, §7.5). ONE tx with its event. */
+export function moveCursor(
+  db: DB,
+  ctx: LeaseCtx,
+  cur: { nodeId: string | null; raidIndex: number; searchAttempt: number; consecutiveSkips?: number },
+  eventType: EventType,
+  payload: Record<string, unknown> = {},
+  now: number = Date.now(),
+): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    db.prepare(`UPDATE workflow_runs SET cursor_node_id = ?, raid_index = ?, search_attempt = ?, consecutive_skips = ? WHERE id = ?`)
+      .run(cur.nodeId, cur.raidIndex, cur.searchAttempt, cur.consecutiveSkips ?? run.consecutive_skips, ctx.runId);
+    appendEvent(db, leaseEvent(ctx, eventType, { raidIndex: cur.raidIndex, nodeId: cur.nodeId, payload, now }));
+  });
+}
+
+/** Finalize: run COMPLETED, cursor NULL, lease released; RUN_COMPLETED + its alert in the same tx. */
+export function completeRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): void {
+  withImmediateTx(db, () => {
+    const run = assertLease(db, ctx);
+    if (run.status !== 'RUNNING') throw new InvalidTransitionOrFenced(`run ${ctx.runId} is ${run.status}, not RUNNING`);
+    db.prepare(
+      `UPDATE workflow_runs SET status = 'COMPLETED', cursor_node_id = NULL, wait_reason = NULL, completed_at = ?,
+          error_message = NULL, ${RELEASE_LEASE} WHERE id = ?`,
+    ).run(now, ctx.runId);
+    const raids = completedRaids(db, ctx.runId);
+    const eventId = appendEvent(db, leaseEvent(ctx, 'RUN_COMPLETED', { raidIndex: run.raid_index, payload: { raidsCompleted: raids.length }, now }));
+    enqueueAlert(db, {
+      kind: 'RUN_COMPLETED', eventId, runId: ctx.runId, workflowName: workflowName(db, run.workflow_id),
+      title: 'Run complete', description: `${raids.length} raid(s) completed.`,
+      fields: [{ name: 'Raids', value: String(raids.length), inline: true }],
+    }, ctx, now);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Events (reads)
+// ---------------------------------------------------------------------------
+
+export interface StoredEvent {
+  id: number;
+  type: EventType;
+  runId: string | null;
+  raidIndex: number | null;
+  nodeId: string | null;
+  workerPid: number | null;
+  serverPid: number | null;
+  epoch: number | null;
+  at: number;
+  payload: unknown;
+}
+
+const toEvent = (r: EventRow): StoredEvent => ({
+  id: r.id,
+  type: r.event_type,
+  runId: r.run_id,
+  raidIndex: r.raid_index,
+  nodeId: r.node_id,
+  workerPid: r.worker_pid,
+  serverPid: r.server_pid,
+  epoch: r.lease_epoch,
+  at: r.created_at,
+  payload: JSON.parse(r.payload_json) as unknown,
+});
+
+/** Events with id > after, ascending; filtered by run when runId is given. */
+export function getEvents(db: DB, q: { runId?: string; after?: number; limit?: number }): StoredEvent[] {
+  const after = q.after ?? 0;
+  const limit = q.limit ?? 10_000;
+  const rows = (
+    q.runId !== undefined
+      ? db.prepare(`SELECT * FROM execution_events WHERE run_id = ? AND id > ? ORDER BY id LIMIT ?`).all(q.runId, after, limit)
+      : db.prepare(`SELECT * FROM execution_events WHERE id > ? ORDER BY id LIMIT ?`).all(after, limit)
+  ) as EventRow[];
+  return rows.map(toEvent);
+}
+
+/** Append one event in its own tx (worker / server lifecycle facts that change no other row). */
+export function recordEvent(db: DB, e: EventInput): number {
+  return withImmediateTx(db, () => appendEvent(db, e));
+}
+
+// ---------------------------------------------------------------------------
+// Workers, server boots
+// ---------------------------------------------------------------------------
+
+export function registerWorker(db: DB, worker: WorkerIdent, now: number = Date.now()): void {
+  withImmediateTx(db, () => {
     db.prepare(
       `INSERT INTO workers (id, pid, started_at, heartbeat_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET pid = excluded.pid, started_at = excluded.started_at, heartbeat_at = excluded.heartbeat_at`,
     ).run(worker.workerId, worker.pid, now, now);
-    const active = db
-      .prepare(`SELECT id FROM workflow_runs WHERE status IN ('PENDING','RUNNING') ORDER BY created_at`)
-      .pluck()
-      .all() as string[];
-    for (const runId of active) {
-      appendEvent(db, { runId, type: 'WORKER_STARTED', workerId: worker.workerId, workerPid: worker.pid, payload: { pid: worker.pid }, now });
-    }
-    return active;
+    appendEvent(db, { type: 'WORKER_STARTED', workerPid: worker.pid, payload: { workerId: worker.workerId, pid: worker.pid }, now });
   });
 }
 
-/** Idle liveness heartbeat for the UI pill (independent of any run lease). */
 export function touchWorker(db: DB, workerId: string, now: number = Date.now()): void {
   db.prepare(`UPDATE workers SET heartbeat_at = ? WHERE id = ?`).run(now, workerId);
 }
 
-export function getWorkerRow(db: DB, workerId: string): { id: string; pid: number; started_at: number; heartbeat_at: number } | undefined {
-  return db.prepare(`SELECT * FROM workers WHERE id = ?`).get(workerId) as
-    | { id: string; pid: number; started_at: number; heartbeat_at: number }
-    | undefined;
+/** Insert a server_boots row and SERVER_BOOTED in one tx; returns the boot id and the boot count. */
+export function recordServerBoot(db: DB, pid: number, now: number = Date.now(), recoveredRuns = 0): { bootId: number; bootCount: number } {
+  return withImmediateTx(db, () => {
+    const bootId = Number(
+      db.prepare(`INSERT INTO server_boots (pid, booted_at, recovered_runs) VALUES (?, ?, ?)`).run(pid, now, recoveredRuns).lastInsertRowid,
+    );
+    const bootCount = db.prepare(`SELECT COUNT(*) FROM server_boots`).pluck().get() as number;
+    appendEvent(db, { type: 'SERVER_BOOTED', serverPid: pid, payload: { bootId, bootCount, pid, recoveredRuns }, now });
+    return { bootId, bootCount };
+  });
 }
 
 // ---------------------------------------------------------------------------
-// Reads
+// One-shot engine chaos (§5.1 chaos_flags)
 // ---------------------------------------------------------------------------
 
-export function getRun(db: DB, runId: string): RunRow | undefined {
-  return db.prepare(`SELECT * FROM workflow_runs WHERE id = ?`).get(runId) as RunRow | undefined;
+export function addChaosFlag(
+  db: DB,
+  f: { point: ChaosPoint; raidIndex?: number | null; nodeKind?: NodeKind | null; effect: ChaosEffect },
+  now: number = Date.now(),
+): number {
+  return withImmediateTx(db, () =>
+    Number(
+      db.prepare(`INSERT INTO chaos_flags (point, raid_index, node_kind, effect, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(f.point, f.raidIndex ?? null, f.nodeKind ?? null, f.effect, now).lastInsertRowid,
+    ),
+  );
 }
 
-export function getRunSteps(db: DB, runId: string): StepRow[] {
-  return db.prepare(`SELECT * FROM step_executions WHERE run_id = ? ORDER BY step_index`).all(runId) as StepRow[];
+export function listChaosFlags(db: DB): ChaosFlagRow[] {
+  return db.prepare(`SELECT * FROM chaos_flags ORDER BY id`).all() as ChaosFlagRow[];
 }
 
-export function getRunEvents(db: DB, runId: string, afterEventId = 0): ExecutionEvent[] {
-  const rows = db
-    .prepare(`SELECT * FROM execution_events WHERE run_id = ? AND id > ? ORDER BY id`)
-    .all(runId, afterEventId) as EventRow[];
-  return rows.map((r) => ({
-    id: r.id,
-    runId: r.run_id,
-    nodeId: r.node_id,
-    eventType: r.event_type,
-    attempt: r.attempt,
-    workerId: r.worker_id,
-    workerPid: r.worker_pid,
-    leaseEpoch: r.lease_epoch,
-    payload: JSON.parse(r.payload_json) as Record<string, unknown>,
-    createdAt: r.created_at,
-  }));
+export function deleteChaosFlag(db: DB, id: number): boolean {
+  return withImmediateTx(db, () => db.prepare(`DELETE FROM chaos_flags WHERE id = ?`).run(id).changes === 1);
 }
 
-/** Server-side provenance (§7). A step can carry several. */
-export function computeProvenance(s: Pick<StepRow, 'status' | 'attempt' | 'reused_count' | 'deduped_on_retry'>): Provenance[] {
-  const out: Provenance[] = [];
-  if (s.status === 'COMPLETED' && s.attempt === 1 && s.reused_count === 0) out.push('FIRST_RUN');
-  if (s.status === 'COMPLETED' && s.reused_count > 0) out.push('REUSED_FROM_CHECKPOINT');
-  if (s.attempt > 1) out.push('RETRIED');
-  if (s.deduped_on_retry === 1) out.push('DEDUPED_BY_PROVIDER');
-  return out;
+/**
+ * Find the oldest flag matching (point, raid or any, node kind or any) and DELETE it in a committed tx
+ * before returning it, so the chaos fires at most once even if the process dies right after.
+ */
+export function takeChaosFlag(db: DB, at: { point: ChaosPoint; raidIndex: number; nodeKind: NodeKind }): ChaosFlagRow | null {
+  return withImmediateTx(db, () => {
+    const flag = db
+      .prepare(
+        `SELECT * FROM chaos_flags
+          WHERE point = ? AND (raid_index IS NULL OR raid_index = ?) AND (node_kind IS NULL OR node_kind = ?)
+          ORDER BY id LIMIT 1`,
+      )
+      .get(at.point, at.raidIndex, at.nodeKind) as ChaosFlagRow | undefined;
+    if (!flag) return null;
+    db.prepare(`DELETE FROM chaos_flags WHERE id = ?`).run(flag.id);
+    return flag;
+  });
 }
 
-function summarizeOutput(outputJson: string | null): string | null {
-  if (!outputJson) return null;
-  try {
-    const o = JSON.parse(outputJson) as Record<string, unknown> | null;
-    if (!o || typeof o !== 'object') return null;
-    for (const k of ['ticketId', 'emailId', 'rowId', 'orderId']) {
-      if (typeof o[k] === 'string') return o[k] as string;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function toStepView(s: StepRow): StepView {
-  return {
-    nodeId: s.node_id,
-    label: s.step_label,
-    stepType: s.step_type,
-    status: s.status,
-    attempt: s.attempt,
-    maxAttempts: s.max_attempts,
-    idempotencyKey: s.idempotency_key,
-    providerIdempotent: s.provider_idempotent === 1,
-    reusedCount: s.reused_count,
-    dedupedOnRetry: s.deduped_on_retry === 1,
-    lastError: s.last_error,
-    errorClass: s.error_class,
-    outputSummary: summarizeOutput(s.output_json),
-    provenance: computeProvenance(s),
-  };
-}
-
-/** GET /api/runs/:id read model. */
-export function getRunView(db: DB, runId: string, afterEventId = 0): GetRunResponse | null {
-  // One read transaction so run, steps and events are a consistent snapshot.
-  return db.transaction(() => {
-    const r = getRun(db, runId);
-    if (!r) return null;
-    return {
-      run: {
-        id: r.id,
-        workflowId: r.workflow_id,
-        workflowVersion: r.workflow_version,
-        triggerKey: r.trigger_key,
-        input: JSON.parse(r.input_json) as Record<string, unknown>,
-        status: r.status,
-        nextWakeAt: r.next_wake_at,
-        lastWorkerId: r.last_worker_id,
-        errorMessage: r.error_message,
-        createdAt: r.created_at,
-        startedAt: r.started_at,
-        completedAt: r.completed_at,
-      },
-      steps: getRunSteps(db, runId).map(toStepView),
-      events: getRunEvents(db, runId, afterEventId),
-      lease: { owner: r.lease_owner, epoch: r.lease_epoch, expiresAt: r.lease_expires_at },
-    };
-  }).deferred();
-}
-
-/** GET /api/runs?workflowId= */
-export function listRuns(db: DB, workflowId?: string): RunSummary[] {
-  const rows = (
-    workflowId
-      ? db.prepare(`SELECT id, status, trigger_key, created_at FROM workflow_runs WHERE workflow_id = ? ORDER BY created_at DESC, id`).all(workflowId)
-      : db.prepare(`SELECT id, status, trigger_key, created_at FROM workflow_runs ORDER BY created_at DESC, id`).all()
-  ) as { id: string; status: RunStatus; trigger_key: string; created_at: number }[];
-  return rows.map((r) => ({ id: r.id, status: r.status, triggerKey: r.trigger_key, createdAt: r.created_at }));
-}
-
-/** The frozen definition a run executes (editing the workflow never affects an in-flight run). */
-export function getRunDefinition(r: RunRow): WorkflowDef {
-  return JSON.parse(r.definition_snapshot) as WorkflowDef;
+/** Typed JSON column parse for read models. */
+export function parseJson<T>(s: string | null): T | null {
+  return s === null ? null : (JSON.parse(s) as T);
 }
