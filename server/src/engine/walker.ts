@@ -44,7 +44,7 @@ import {
   type StepFacts,
   type StepRow,
 } from '../repo';
-import { GameStateError, GuardrailViolation, ResearchNeeded, TransientNetworkError, Uncertain } from './errors';
+import { GameStateError, GuardrailViolation, NetworkInterrupted, ResearchNeeded, TransientNetworkError, Uncertain } from './errors';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -214,6 +214,7 @@ async function walk<E extends FactSource>(deps: WalkerDeps<E>, claim: Claim): Pr
     ctx: JSON.parse(run.context_json) as RunContext,
   };
   let firstStep = true;
+  let rerun = false;   // the previous pass was interrupted by the network (§7.7): same step, same attempt
 
   while (cur.nodeId) {
     if (deps.isFenced()) return 'FENCED';
@@ -244,14 +245,16 @@ async function walk<E extends FactSource>(deps: WalkerDeps<E>, claim: Claim): Pr
       continue;
     }
 
-    const recovering = existing !== undefined && !(firstStep && wokeFromDelay);
+    const recovering = existing !== undefined && !(firstStep && wokeFromDelay) && !rerun;
     firstStep = false;
     const step = startStep(db, claim, {
       node: { id: node.id, kind: node.config.kind, label: node.label },
       raidIndex: cur.raid,
       searchAttempt: cur.search,
       recovering,
+      sameAttempt: rerun,
     }, deps.now());
+    rerun = false;
     const exec = deps.makeExec({ claim, run, node, step, cur, g });
 
     try {
@@ -279,6 +282,11 @@ async function walk<E extends FactSource>(deps: WalkerDeps<E>, claim: Claim): Pr
     } catch (e) {
       if (e instanceof InvalidTransitionOrFenced) return 'FENCED';
       const facts = safeFacts(exec);
+      if (e instanceof NetworkInterrupted) {
+        // the breaker already waited out the outage; the attempt budget is frozen (§7.7)
+        rerun = true;
+        continue;
+      }
       if (e instanceof ResearchNeeded) {
         cur = { ...cur, nodeId: researchNodeId(def), search: cur.search + 1 };
         moveCursor(db, claim, { nodeId: cur.nodeId, raidIndex: cur.raid, searchAttempt: cur.search, consecutiveSkips: cur.skips },
@@ -322,7 +330,7 @@ function handleStepError<E extends FactSource>(
     return 'NEEDS_ATTENTION';
   }
   if (e instanceof GameStateError || e instanceof TransientNetworkError) {
-    // TODO(A-09): TRANSIENT_NETWORK goes through the circuit breaker and does not spend the retry budget.
+    // With the breaker in place (A-09) a TransientNetworkError only gets here from an unwrapped adapter call.
     const errorClass = e instanceof GameStateError ? 'GAME_STATE' : 'TRANSIENT_NETWORK';
     if (step.attempt < step.max_attempts) {
       scheduleStepRetry(db, claim, step.id, { error: message, errorClass, delayMs: retryDelayMs(step.attempt, random), ...facts }, now);

@@ -2,8 +2,8 @@
  * npm start — production launcher for a single-port host (Render, Railway, a VPS).
  *
  *   1. Resets engine.db / mock.db so every boot starts from a clean demo.
- *   2. Starts the mock external services (:4010) and the API + supervisor (:4000) as their
- *      own OS processes; the API spawns the worker exactly as it does under `npm run dev`.
+ *   2. Starts scripts/guardian.ts, which runs the game (:4010) and the server (:4000) and restarts either
+ *      with backoff; the server spawns the worker exactly as it does under `npm run demo`.
  *   3. Serves the built Studio (web/dist) on $PORT and proxies /api/* to the API,
  *      so the browser sees one origin, just like the Vite dev proxy.
  *
@@ -34,19 +34,18 @@ const [node, resetArgs] = tsx('scripts/reset.ts');
 const reset = spawnSync(node, resetArgs, { stdio: 'inherit', env, cwd: ROOT });
 if (reset.status !== 0) process.exit(reset.status ?? 1);
 
-// 2. mock + API (the API supervises the worker)
+// 2. guardian (§7.10): spawns + restarts the game and the server; the server supervises the worker
 const children: ChildProcess[] = [];
 function run(name: string, script: string) {
   const [cmd, args] = tsx(script);
-  const child = spawn(cmd, args, { stdio: 'inherit', env, cwd: ROOT });
+  const child = spawn(cmd, args, { stdio: 'inherit', env, cwd: ROOT, shell: false });
   child.on('exit', (code, signal) => {
     console.error(JSON.stringify({ svc: 'start', msg: `${name} exited`, code, signal }));
     shutdown(1);
   });
   children.push(child);
 }
-run('mock', 'mock/src/server.ts');
-run('api', 'server/src/api.ts');
+run('guardian', 'scripts/guardian.ts');
 
 // 3. static Studio + /api proxy on one port
 const TYPES: Record<string, string> = {
