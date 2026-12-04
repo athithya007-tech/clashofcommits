@@ -14,6 +14,7 @@ import type { ChaosPoint, NodeKind } from '../../shared/types';
 import { MockGameAdapter } from './adapters/MockGameAdapter';
 import { dataDir, openEngineDb, type DB } from './db';
 import { CircuitBreaker } from './engine/breaker';
+import { defaultChaosDeps, maybeChaos } from './engine/chaos';
 import { ActionExecutor, TapRateLimiter } from './engine/executor';
 import { screenFsm } from './engine/fsm';
 import { createNodeHandlers, type EngineExec } from './engine/nodes';
@@ -172,4 +173,9 @@ export async function main(chaos?: ChaosHook): Promise<never> {
 }
 
 const isDirectRun = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isDirectRun) void main();
+/** Production chaos hook: engine/chaos.ts (§9.9). */
+export const engineChaos: ChaosHook = async (db, claim, point, at, cfg) => {
+  await maybeChaos(db, claim, point, at, defaultChaosDeps(cfg.mockUrl));
+};
+
+if (isDirectRun) void main(engineChaos);
