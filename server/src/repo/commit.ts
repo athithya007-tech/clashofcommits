@@ -1,9 +1,9 @@
 /** §5.1 commitStep (the atomic checkpoint) and the run terminal / wait / breaker transitions. Part of the repo layer (see ../repo.ts). */
-import { type ErrorClass, type EventType, type GuardrailDecision, type Observation, type RaidDelta, type ReconcileRecord, type RunContext, type SandboxResult } from '../../../shared/types';
+import type { ErrorClass, EventType, GuardrailDecision, Observation, RaidDelta, ReconcileRecord, RunContext, SandboxResult } from '../../../shared/types';
 import { withImmediateTx, type DB } from '../db';
-import { type AlertSpec, appendEvent, assertLease, enqueueAlert, type EventInput, type LeaseCtx, leaseEvent, RELEASE_LEASE, workflowName } from './core';
+import { type AlertSpec, appendEvent, assertLease, enqueueAlert, type EventInput, type LeaseCtx, leaseEvent, workflowName } from './core';
 import { InvalidTransitionOrFenced } from './errors';
-import { type IntentRow, type RaidIterationRow, type StepRow } from './rows';
+import type { IntentRow, RaidIterationRow, StepRow } from './rows';
 import { addRaidDelta, completedRaids, ensureRaid, getStepById } from './runs';
 
 // ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ export function commitStep(
       db.prepare(`UPDATE step_executions SET output_json = ?, guardrail_json = ? WHERE id = ?`)
         .run(JSON.stringify(r.output ?? null), JSON.stringify(r.guardrails), cur.id);
       db.prepare(
-        `UPDATE workflow_runs SET status = 'WAITING', wait_reason = 'DELAY', next_wake_at = ?, ${RELEASE_LEASE} WHERE id = ?`,
+        `UPDATE workflow_runs SET status = 'WAITING', wait_reason = 'DELAY', next_wake_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`,
       ).run(r.wait.untilMs, ctx.runId);
       appendEvent(db, leaseEvent(ctx, 'RUN_WAITING', { ...at, payload: { reason: r.wait.reason, wakeAt: r.wait.untilMs, stepKey: cur.step_key } }));
       return;
@@ -226,12 +226,12 @@ export function pauseRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): void 
   withImmediateTx(db, () => {
     const run = assertLease(db, ctx);
     if (run.pause_requested === 2) {
-      db.prepare(`UPDATE workflow_runs SET status = 'CANCELLED', pause_requested = 0, wait_reason = NULL, completed_at = ?, ${RELEASE_LEASE} WHERE id = ?`)
+      db.prepare(`UPDATE workflow_runs SET status = 'CANCELLED', pause_requested = 0, wait_reason = NULL, completed_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`)
         .run(now, ctx.runId);
       appendEvent(db, leaseEvent(ctx, 'RUN_CANCELLED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: { atBoundary: true }, now }));
       return;
     }
-    db.prepare(`UPDATE workflow_runs SET status = 'PAUSED', pause_requested = 0, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`).run(ctx.runId);
+    db.prepare(`UPDATE workflow_runs SET status = 'PAUSED', pause_requested = 0, wait_reason = NULL, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`).run(ctx.runId);
     appendEvent(db, leaseEvent(ctx, 'RUN_PAUSED', { raidIndex: run.raid_index, nodeId: run.cursor_node_id, payload: {}, now }));
   });
 }
@@ -260,7 +260,7 @@ export function abortGuardrail(
     db.prepare(`UPDATE raid_iterations SET status = 'ABORTED', completed_at = ? WHERE run_id = ? AND raid_index = ? AND status = 'IN_PROGRESS'`)
       .run(now, ctx.runId, run.raid_index);
     db.prepare(
-      `UPDATE workflow_runs SET status = 'ABORTED_GUARDRAIL', error_message = ?, completed_at = ?, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`,
+      `UPDATE workflow_runs SET status = 'ABORTED_GUARDRAIL', error_message = ?, completed_at = ?, wait_reason = NULL, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`,
     ).run(`${a.rule}: ${a.detail}`, now, ctx.runId);
     appendEvent(db, leaseEvent(ctx, 'GUARDRAIL_ABORTED', { raidIndex: run.raid_index, nodeId, payload: { rule: a.rule, detail: a.detail }, now }));
     const eventId = appendEvent(db, leaseEvent(ctx, 'RUN_ABORTED_GUARDRAIL', { raidIndex: run.raid_index, nodeId, payload: { rule: a.rule, detail: a.detail }, now }));
@@ -286,7 +286,7 @@ export function scheduleStepRetry(
     if (s.status !== 'RUNNING') throw new InvalidTransitionOrFenced(`step ${s.step_key} is ${s.status}, not RUNNING`);
     saveFacts(db, s.id, info);
     db.prepare(`UPDATE step_executions SET status = 'RETRYING', last_error = ?, error_class = ? WHERE id = ?`).run(info.error, info.errorClass, s.id);
-    db.prepare(`UPDATE workflow_runs SET next_wake_at = ?, ${RELEASE_LEASE} WHERE id = ?`).run(now + info.delayMs, ctx.runId);
+    db.prepare(`UPDATE workflow_runs SET next_wake_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`).run(now + info.delayMs, ctx.runId);
     appendEvent(db, leaseEvent(ctx, 'STEP_RETRY_SCHEDULED', {
       raidIndex: s.raid_index, nodeId: s.node_id, now,
       payload: { stepKey: s.step_key, attempt: s.attempt, maxAttempts: s.max_attempts, delayMs: info.delayMs, wakeAt: now + info.delayMs, error: info.error, errorClass: info.errorClass },
@@ -309,7 +309,7 @@ export function failStep(
     db.prepare(`UPDATE step_executions SET status = 'FAILED', last_error = ?, error_class = ?, completed_at = ? WHERE id = ?`)
       .run(info.error, info.errorClass, now, s.id);
     const message = `${s.label}: ${info.errorClass}: ${info.error}`;
-    db.prepare(`UPDATE workflow_runs SET status = 'FAILED', error_message = ?, completed_at = ?, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`)
+    db.prepare(`UPDATE workflow_runs SET status = 'FAILED', error_message = ?, completed_at = ?, wait_reason = NULL, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`)
       .run(message, now, ctx.runId);
     const at = { raidIndex: s.raid_index, nodeId: s.node_id, now };
     appendEvent(db, leaseEvent(ctx, 'STEP_FAILED', { ...at, payload: { stepKey: s.step_key, error: info.error, errorClass: info.errorClass, attempt: s.attempt } }));
@@ -336,7 +336,7 @@ export function markStepNeedsAttention(
     db.prepare(`UPDATE step_executions SET status = 'NEEDS_ATTENTION', last_error = ?, error_class = ? WHERE id = ?`)
       .run(info.error, info.errorClass, s.id);
     const message = `${s.label}: ${info.error}`;
-    db.prepare(`UPDATE workflow_runs SET status = 'NEEDS_ATTENTION', error_message = ?, wait_reason = NULL, ${RELEASE_LEASE} WHERE id = ?`)
+    db.prepare(`UPDATE workflow_runs SET status = 'NEEDS_ATTENTION', error_message = ?, wait_reason = NULL, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`)
       .run(message, ctx.runId);
     const at = { raidIndex: s.raid_index, nodeId: s.node_id, now };
     appendEvent(db, leaseEvent(ctx, 'STEP_NEEDS_ATTENTION', { ...at, payload: { stepKey: s.step_key, error: info.error, errorClass: info.errorClass } }));
@@ -360,7 +360,7 @@ export function completeRun(db: DB, ctx: LeaseCtx, now: number = Date.now()): vo
     if (run.status !== 'RUNNING') throw new InvalidTransitionOrFenced(`run ${ctx.runId} is ${run.status}, not RUNNING`);
     db.prepare(
       `UPDATE workflow_runs SET status = 'COMPLETED', cursor_node_id = NULL, wait_reason = NULL, completed_at = ?,
-          error_message = NULL, ${RELEASE_LEASE} WHERE id = ?`,
+          error_message = NULL, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`,
     ).run(now, ctx.runId);
     const raids = completedRaids(db, ctx.runId);
     const eventId = appendEvent(db, leaseEvent(ctx, 'RUN_COMPLETED', { raidIndex: run.raid_index, payload: { raidsCompleted: raids.length }, now }));

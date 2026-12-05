@@ -11,19 +11,19 @@ import type { TapPoint } from './state';
 // Isometric 2:1 projection helper
 // ---------------------------------------------------------------------------
 
-export interface IsoProjector {
+interface IsoProjector {
   originX: number;
   originY: number;
   tileW: number;
   tileH: number;
 }
 
-export interface ScreenPt {
+interface ScreenPt {
   x: number;
   y: number;
 }
 
-export function iso(gx: number, gy: number, gz: number, p: IsoProjector): ScreenPt {
+function iso(gx: number, gy: number, gz: number, p: IsoProjector): ScreenPt {
   return {
     x: Math.round((p.originX + (gx - gy) * (p.tileW / 2)) * 10) / 10,
     y: Math.round((p.originY + (gx + gy) * (p.tileH / 2) - gz) * 10) / 10,
@@ -38,7 +38,7 @@ function pts(list: ScreenPt[]): string {
 // Terrain: mowed isometric grass grid, forest pine trees, mossy rocks
 // ---------------------------------------------------------------------------
 
-export function renderIsoGrassGrid(gridSize: number, p: IsoProjector): string {
+function renderIsoGrassGrid(gridSize: number, p: IsoProjector): string {
   const parts: string[] = [];
   const n = iso(0, 0, 0, p);
   const e = iso(gridSize, 0, 0, p);

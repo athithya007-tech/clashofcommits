@@ -1,5 +1,5 @@
 /** Repository error types thrown by the data layer and mapped to HTTP codes by the API. Part of the repo layer (see ../repo.ts). */
-import { type GraphError } from '../../../shared/types';
+import type { GraphError } from '../../../shared/types';
 
 // ---------------------------------------------------------------------------
 // Errors

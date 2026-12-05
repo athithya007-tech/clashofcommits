@@ -2,6 +2,7 @@
  * HTTP adapter for the game testbed (PRD.md v1.1 §6.8), default http://127.0.0.1:4010 (MOCK_URL).
  */
 import type { Pt } from '../../../shared/game-contract';
+import { noteExpectedError } from '../../../shared/errors';
 import { TapTarget } from '../../../shared/types';
 import { PermanentError, TransientNetworkError } from '../engine/errors';
 import { HTTP_TIMEOUT_MS, defaultMockUrl, type GameAdapter, type LedgerLookup, type TapResponse } from './GameAdapter';
@@ -125,7 +126,10 @@ export class MockGameAdapter implements GameAdapter {
       throw new TransientNetworkError(`HTTP 503 from game (${method} ${path})`);
     }
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
+      const text = await res.text().catch((err) => {
+        noteExpectedError('adapter:read-error-body', err);
+        return '';
+      });
       throw new PermanentError(`HTTP ${res.status} from game (${method} ${path}) ${text.slice(0, 200)}`);
     }
     return res;

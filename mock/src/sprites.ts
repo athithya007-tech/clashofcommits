@@ -41,7 +41,7 @@ function loadPngDataUri(filename: string): string {
   return `data:image/png;base64,${buf.toString('base64')}`;
 }
 
-export const SPRITES: Record<SpriteName, string> = {
+const SPRITES: Record<SpriteName, string> = {
   townHall: loadPngDataUri(SPRITE_FILES.townHall),
   goldMine: loadPngDataUri(SPRITE_FILES.goldMine),
   elixirCollector: loadPngDataUri(SPRITE_FILES.elixirCollector),

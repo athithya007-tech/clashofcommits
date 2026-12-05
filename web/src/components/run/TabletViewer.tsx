@@ -299,8 +299,8 @@ function VisionXRayOverlay({ observation }: { observation: Observation }) {
       })}
 
       {/* Screen anchors (5x5 sampled points) */}
-      {anchors.map((a, idx) => (
-        <g key={`${a.x}-${a.y}-${idx}`}>
+      {anchors.map((a) => (
+        <g key={`${a.x}:${a.y}:${a.color}`}>
           <circle
             cx={a.x}
             cy={a.y}

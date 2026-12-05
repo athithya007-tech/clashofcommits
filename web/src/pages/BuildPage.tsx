@@ -132,7 +132,7 @@ function annotationSignature(nodes: readonly RaidFlowNode[], edges: readonly Rai
 
 function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
   const { screenToFlowPosition, fitView } = useReactFlow<RaidFlowNode, RaidFlowEdge>();
-  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const canvasWrapRef = useRef<HTMLElement | null>(null);
   const addCounterRef = useRef(0);
 
   const initialFlow = useMemo(() => workflowDefToFlow(FALLBACK_TEMPLATE.definition), []);
@@ -794,6 +794,24 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
         </div>
 
         <div className="build-toolbar-right">
+          <select
+            className="btn btn-sm node-outline-select"
+            aria-label="Select workflow block"
+            value={selectedNodeId ?? ''}
+            onChange={(e) => {
+              const nextId = e.target.value || null;
+              setSelectedNodeId(nextId);
+              setSelectedEdgeIds([]);
+              setNodes((nds) => nds.map((n) => ({ ...n, selected: n.id === nextId })));
+            }}
+          >
+            <option value="">Guardrails (workflow)</option>
+            {nodes.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.data.label} ({n.id})
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="btn btn-sm btn-quiet"
@@ -860,7 +878,13 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
         <Palette onAddNode={handlePaletteAdd} />
 
         <div className="build-canvas-col">
-          <div className="build-canvas-wrap" ref={canvasWrapRef} onDrop={onDrop} onDragOver={onDragOver}>
+          <section
+            className="build-canvas-wrap"
+            aria-label="Workflow canvas"
+            ref={canvasWrapRef}
+            onDrop={onDrop}
+            onDragOver={onDragOver}
+          >
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -899,7 +923,7 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
                 <span>{rejectNotice}</span>
               </div>
             )}
-          </div>
+          </section>
 
           <div className={`validation-bar${isValid ? ' is-ok' : ' is-err'}`}>
             <button
@@ -930,24 +954,32 @@ function BuildWorkspace({ workflowId, onToast, onHeaderSlot }: BuildPageProps) {
               </span>
             </button>
 
-            {!isValid && errorsOpen && (
-              <ul className="validation-list">
-                {errors.map((err, idx) => (
-                  <li key={`${err.code}-${err.nodeId ?? ''}-${err.edgeId ?? ''}-${idx}`}>
-                    <button
-                      type="button"
-                      className="validation-item"
-                      onClick={() => focusError(err)}
-                      disabled={!err.nodeId}
-                    >
-                      <span className="validation-code mono">{err.code}</span>
-                      <span className="validation-msg">{err.message}</span>
-                      {err.nodeId && <span className="validation-jump mono">→ {err.nodeId}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {!isValid && errorsOpen && (() => {
+              const errCounts = new Map<string, number>();
+              return (
+                <ul className="validation-list">
+                  {errors.map((err) => {
+                    const base = `${err.code}:${err.nodeId ?? ''}:${err.edgeId ?? ''}:${err.message}`;
+                    const n = (errCounts.get(base) ?? 0) + 1;
+                    errCounts.set(base, n);
+                    return (
+                      <li key={`${base}#${n}`}>
+                        <button
+                          type="button"
+                          className="validation-item"
+                          onClick={() => focusError(err)}
+                          disabled={!err.nodeId}
+                        >
+                          <span className="validation-code mono">{err.code}</span>
+                          <span className="validation-msg">{err.message}</span>
+                          {err.nodeId && <span className="validation-jump mono">→ {err.nodeId}</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+            })()}
           </div>
         </div>
 

@@ -381,6 +381,16 @@ describe('irreversible() intent protocol (§7.5)', () => {
     expect(getIntent(db, intentKeyOf(step.step_key, 0))?.status).toBe('NOT_APPLIED');
   });
 
+  it('ensure(["MATCH_FOUND"]) returning HOME before BATTLE_START → ResearchNeeded without recording intent or tapping', async () => {
+    game.screen = 'HOME';
+    const step = stepFor('deploy', 'deploy_pattern');
+    const ex = exec(step, { ensure: screenFsm({ reloadMs: 100 }) });
+    await expect(ex.irreversible({ action: 'BATTLE_START', points, requiredScreen: 'MATCH_FOUND', expectAfter: ['IN_BATTLE'] }))
+      .rejects.toBeInstanceOf(ResearchNeeded);
+    expect(getIntent(db, intentKeyOf(step.step_key, 0))).toBeUndefined();
+    expect(game.taps).toHaveLength(0);
+  });
+
   it('not found + HOME + TRAIN → NOT_APPLIED → GAME_STATE (re-run the step from the top)', async () => {
     game.screen = 'ARMY';
     const step = stepFor('train', 'train_army');

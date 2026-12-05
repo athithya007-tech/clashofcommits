@@ -605,7 +605,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
         </div>
 
         {/* 8 Invariants Strip (I1–I8) */}
-        <div className="invariants-strip" aria-label="Durability invariants I1 through I8">
+        <section className="invariants-strip" aria-label="Durability invariants I1 through I8">
           <span className="invariants-heading">
             <ShieldCheck size={14} aria-hidden />
             Invariants
@@ -626,7 +626,7 @@ function RunShowcase({ runId, lens, stepId, onToast, onHeaderSlot, system }: Run
               ))
             )}
           </div>
-        </div>
+        </section>
 
         {attentionStep && (
           <div className="attention-banner" role="alert">

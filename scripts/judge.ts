@@ -15,6 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateMockUrl } from '../shared/url';
+import { noteExpectedError } from '../shared/errors';
 import { formatTable, verifyRun } from './verify';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,7 +53,8 @@ async function reachable(apiUrl: string): Promise<boolean> {
   try {
     await api(apiUrl, 'GET', '/api/system');
     return true;
-  } catch {
+  } catch (err) {
+    noteExpectedError('judge:reachable', err);
     return false;
   }
 }
@@ -90,7 +92,7 @@ export async function runJudge(opts: JudgeOptions = {}): Promise<JudgeResult> {
   // A caller that names its stack owns it: wait for that stack, never start a second one on the default ports.
   if (!(await reachable(apiUrl))) {
     if (opts.apiUrl === undefined) {
-      log('judge: no stack at ' + apiUrl + '; starting scripts/guardian.ts');
+      log(`judge: no stack at ${apiUrl}; starting scripts/guardian.ts`);
       // POSIX: lead a process group so stopGuardian() can take down the guardian and everything it spawned.
       guardian = spawn(process.execPath, ['--import', 'tsx', resolve(ROOT, 'scripts', 'guardian.ts')], {
         cwd: ROOT, stdio: 'inherit', env: process.env, windowsHide: true, shell: false, detached: process.platform !== 'win32',
@@ -122,8 +124,9 @@ export async function runJudge(opts: JudgeOptions = {}): Promise<JudgeResult> {
       try {
         status = (await api<{ run: { status: string } }>(apiUrl, 'GET', `/api/runs/${runId}`)).run.status;
         if (TERMINAL.includes(status)) break;
-      } catch {
+      } catch (err) {
         /* the server is down during the scenario; keep polling */
+        noteExpectedError('judge:poll-run', err);
       }
       await sleep(500);
     }
@@ -160,8 +163,9 @@ function stopGuardian(g: ChildProcess, dataDir: string): void {
     if (!pid) continue;
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {
+    } catch (err) {
       /* gone */
+      noteExpectedError('judge:stop-guardian', err);
     }
   }
 }

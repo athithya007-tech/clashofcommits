@@ -7,6 +7,7 @@
  * next claim resumes exactly there; a COMPLETED step found at the cursor is reused, never re-executed.
  */
 import { nextNode } from '../../../shared/graph';
+import { noteExpectedError } from '../../../shared/errors';
 import type {
   GuardrailDecision,
   Guardrails,
@@ -304,7 +305,8 @@ async function walk<E extends FactSource>(deps: WalkerDeps<E>, claim: Claim): Pr
 function safeFacts(exec: FactSource): StepFacts {
   try {
     return exec.facts();
-  } catch {
+  } catch (err) {
+    noteExpectedError('walker:safe-facts', err);
     return {};
   }
 }

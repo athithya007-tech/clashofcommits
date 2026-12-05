@@ -1,9 +1,9 @@
 /** §5.1 action intents: one row per irreversible game action, written BEFORE the tap, then resolved. Part of the repo layer (see ../repo.ts). */
-import { type IntentAction, type IntentStatus, type ScreenId, type TapTarget, type VerdictSource } from '../../../shared/types';
+import type { IntentAction, IntentStatus, ScreenId, TapTarget, VerdictSource } from '../../../shared/types';
 import { withImmediateTx, type DB } from '../db';
 import { appendEvent, assertLease, intentKeyOf, type LeaseCtx, leaseEvent } from './core';
 import { InvalidTransitionOrFenced } from './errors';
-import { type IntentRow, type StepRow } from './rows';
+import type { IntentRow, StepRow } from './rows';
 import { getStepById } from './runs';
 
 // ---------------------------------------------------------------------------

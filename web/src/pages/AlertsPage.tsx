@@ -394,16 +394,24 @@ export function AlertsPage({ onToast }: AlertsPageProps) {
                     <h3 className="discord-embed-title">{embed.title}</h3>
                     {embed.description && <p className="discord-embed-desc">{embed.description}</p>}
 
-                    {embed.fields.length > 0 && (
-                      <div className="discord-embed-fields">
-                        {embed.fields.map((f, idx) => (
-                          <div key={`${f.name}-${idx}`} className={`discord-field${f.inline === false ? ' is-full' : ''}`}>
-                            <span className="discord-field-name">{f.name}</span>
-                            <span className="discord-field-value mono">{f.value}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    {embed.fields.length > 0 && (() => {
+                      const fieldCounts = new Map<string, number>();
+                      return (
+                        <div className="discord-embed-fields">
+                          {embed.fields.map((f) => {
+                            const base = `${f.name}:${f.value}`;
+                            const n = (fieldCounts.get(base) ?? 0) + 1;
+                            fieldCounts.set(base, n);
+                            return (
+                              <div key={`${base}#${n}`} className={`discord-field${f.inline === false ? ' is-full' : ''}`}>
+                                <span className="discord-field-name">{f.name}</span>
+                                <span className="discord-field-value mono">{f.value}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
 
                     <div className="discord-embed-footer mono muted">{embed.footer}</div>
                   </div>

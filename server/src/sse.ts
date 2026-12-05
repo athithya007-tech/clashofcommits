@@ -9,6 +9,7 @@
  */
 import type { Request, Response } from 'express';
 import type { SystemStatus } from '../../shared/types';
+import { noteExpectedError } from '../../shared/errors';
 import type { DB } from './db';
 import { getEvents } from './repo';
 
@@ -20,7 +21,7 @@ export interface SseOptions {
   maxConnections?: number;
 }
 
-export const DEFAULT_MAX_SSE_CLIENTS = 50;
+const DEFAULT_MAX_SSE_CLIENTS = 50;
 
 export interface SseHub {
   handler(req: Request, res: Response): void;
@@ -93,8 +94,9 @@ export function createSseHub(db: DB, system: () => SystemStatus | null, opts: Ss
             }
             if (events.length < batch || closed) break;
           }
-        } catch {
+        } catch (err) {
           /* a busy DB skips one poll */
+          noteExpectedError('sse:pump', err);
         }
       };
       const sendSystem = (): void => {

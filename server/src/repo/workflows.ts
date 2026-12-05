@@ -4,7 +4,7 @@ import { EMPTY_RUN_CONTEXT, type Guardrails, type TriggerKind, type WorkflowDef 
 import { withImmediateTx, type DB } from '../db';
 import { appendEvent, contentHash, newRunId, newWorkflowId } from './core';
 import { InvalidGraph, NotPublished, WorkflowNotFound } from './errors';
-import { type RunRow, type WorkflowRow } from './rows';
+import type { RunRow, WorkflowRow } from './rows';
 
 // ---------------------------------------------------------------------------
 // Workflows + versions

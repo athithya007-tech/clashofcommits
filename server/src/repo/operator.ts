@@ -1,10 +1,10 @@
 /** Operator commands (§8.2) and schedules (§8.1). Never hold a lease. Part of the repo layer (see ../repo.ts). */
 import { nanoid } from 'nanoid';
-import { type RunStatus } from '../../../shared/types';
+import type { RunStatus } from '../../../shared/types';
 import { withImmediateTx, type DB } from '../db';
-import { appendEvent, RELEASE_LEASE } from './core';
+import { appendEvent } from './core';
 import { WorkflowNotFound } from './errors';
-import { type RunRow, type StepRow } from './rows';
+import type { RunRow, StepRow } from './rows';
 import { createRun, getRun, getWorkflow } from './workflows';
 
 // ---------------------------------------------------------------------------
@@ -47,7 +47,7 @@ export function resumeRun(db: DB, runId: string, now: number = Date.now()): RunR
   return withImmediateTx(db, () => {
     const run = runOrThrow(db, runId);
     if (run.status === 'PAUSED') {
-      db.prepare(`UPDATE workflow_runs SET status = 'PENDING', pause_requested = 0, next_wake_at = 0, ${RELEASE_LEASE} WHERE id = ?`).run(runId);
+      db.prepare(`UPDATE workflow_runs SET status = 'PENDING', pause_requested = 0, next_wake_at = 0, lease_owner = NULL, lease_expires_at = NULL WHERE id = ?`).run(runId);
       appendEvent(db, { runId, type: 'RUN_RESUMED', raidIndex: run.raid_index, payload: { fromStatus: 'PAUSED', by: 'OPERATOR' }, now });
     } else if (run.pause_requested === 1) {
       db.prepare(`UPDATE workflow_runs SET pause_requested = 0 WHERE id = ?`).run(runId);
@@ -71,7 +71,7 @@ export function cancelRun(db: DB, runId: string, now: number = Date.now()): RunR
       db.prepare(`UPDATE workflow_runs SET pause_requested = 2 WHERE id = ?`).run(runId);
     } else {
       db.prepare(
-        `UPDATE workflow_runs SET status = 'CANCELLED', pause_requested = 0, wait_reason = NULL, completed_at = ?, ${RELEASE_LEASE}
+        `UPDATE workflow_runs SET status = 'CANCELLED', pause_requested = 0, wait_reason = NULL, completed_at = ?, lease_owner = NULL, lease_expires_at = NULL
           WHERE id = ?`,
       ).run(now, runId);
       appendEvent(db, { runId, type: 'RUN_CANCELLED', raidIndex: run.raid_index, payload: { fromStatus: run.status }, now });
@@ -103,7 +103,7 @@ export function resolveStep(db: DB, runId: string, stepId: string, decision: 'MA
       db.prepare(`UPDATE action_intents SET status = 'INTENT', verdict_source = NULL, resolved_at = NULL WHERE step_id = ? AND status = 'AMBIGUOUS'`).run(stepId);
     }
     db.prepare(
-      `UPDATE workflow_runs SET status = 'PENDING', error_message = NULL, pause_requested = 0, next_wake_at = 0, ${RELEASE_LEASE}
+      `UPDATE workflow_runs SET status = 'PENDING', error_message = NULL, pause_requested = 0, next_wake_at = 0, lease_owner = NULL, lease_expires_at = NULL
         WHERE id = ?`,
     ).run(runId);
     appendEvent(db, {

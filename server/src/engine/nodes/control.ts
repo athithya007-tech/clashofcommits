@@ -13,7 +13,7 @@ export const trigger: KindHandler<'trigger'> = async () => ({ branch: 'out', out
 
 export interface Evaluation { metric: Metric; op: Rule['op']; value: number; actual: number | null; pass: boolean }
 
-export function metricValue(m: Metric, ctx: RunContext, cur: { raid: number; search: number }): number | null {
+function metricValue(m: Metric, ctx: RunContext, cur: { raid: number; search: number }): number | null {
   const b = ctx.base, v = ctx.village;
   switch (m) {
     case 'base.gold': return b?.gold ?? null;
@@ -109,7 +109,7 @@ export function stepSeed(stepKey: string): number {
 }
 
 /** Deterministic jitter in [0, jitterMs] from the step key, so a re-run computes the same wakeAt. */
-export function seededJitter(stepKey: string, jitterMs: number): number {
+function seededJitter(stepKey: string, jitterMs: number): number {
   return jitterMs <= 0 ? 0 : stepSeed(stepKey) % (jitterMs + 1);
 }
 

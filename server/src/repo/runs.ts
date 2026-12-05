@@ -1,9 +1,9 @@
 /** §7.1 claim + heartbeat, raid rows and step rows (start / recover / reuse). Part of the repo layer (see ../repo.ts). */
-import { type NodeKind, type RaidDelta } from '../../../shared/types';
+import type { NodeKind, RaidDelta } from '../../../shared/types';
 import { withImmediateTx, type DB } from '../db';
 import { appendEvent, assertLease, type Claim, type LeaseCtx, leaseEvent, newStepId, stepKeyOf, type WorkerIdent } from './core';
 import { InvalidTransitionOrFenced } from './errors';
-import { type RaidIterationRow, type RunRow, type StepRow } from './rows';
+import type { RaidIterationRow, RunRow, StepRow } from './rows';
 import { getRun } from './workflows';
 
 // ---------------------------------------------------------------------------

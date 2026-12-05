@@ -8,6 +8,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { noteExpectedError } from '../../shared/errors';
 import { applyChaosFault, getChaosState } from './chaos';
 import { hitTestSingleTap, isPointInField } from './hit';
 import { getEvidence, logTap, lookupLedger, recordTapRejectedWhileDown, tryReplayIntent } from './ledger';
@@ -116,8 +117,12 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    );
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
@@ -424,8 +429,9 @@ export function createMockServer(opts: MockServerOptions = {}): MockServerHandle
   const interval = setInterval(() => {
     try {
       tick(db, nowFn(), pace);
-    } catch {
+    } catch (err) {
       // ignore if DB is closing
+      noteExpectedError('mock:tick', err);
     }
   }, 100);
   interval.unref();

@@ -9,7 +9,7 @@ import { clickNext, deployPattern, searchMatch } from './match';
 import { readVillage, returnHome, trainArmy, verifyArmy, wallDump } from './village';
 
 export type { EngineExec, NodeDeps } from './common';
-export { evaluateCondition, metricValue, seededJitter, stepSeed, type Evaluation } from './control';
+export { evaluateCondition, stepSeed } from './control';
 
 const BY_KIND: { [K in NodeKind]: KindHandler<K> } = {
   trigger,

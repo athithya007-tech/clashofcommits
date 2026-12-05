@@ -64,7 +64,7 @@ export function registerRunRoutes(app: express.Express, ctx: RouteCtx): void {
 
   app.get('/api/runs/:id/invariants', async (req, res) => {
     const r = run(param(req, 'id'));
-    let ev;
+    let ev: Awaited<ReturnType<typeof fetchEvidence>>;
     try {
       ev = await fetchEvidence(mockUrl);
     } catch {

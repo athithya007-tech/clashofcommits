@@ -97,10 +97,10 @@ function RaidNodeInner({ data, selected }: NodeProps<RaidFlowNode>) {
           <span
             className="raid-error-badge mono"
             title={data.errors.map((e) => e.message).join('\n')}
-            aria-label={`${errorCount} validation error${errorCount === 1 ? '' : 's'}`}
           >
             <AlertCircle size={12} aria-hidden />
             {errorCount}
+            <span className="sr-only"> validation error{errorCount === 1 ? '' : 's'}</span>
           </span>
         )}
       </div>

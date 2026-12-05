@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { DB } from './db';
+import { noteExpectedError } from '../../shared/errors';
 import { recordEvent } from './repo';
 
 const WORKER_SCRIPT = fileURLToPath(new URL('./worker.ts', import.meta.url));
@@ -52,7 +53,8 @@ export interface Supervisor {
 function tsxImport(): string {
   try {
     return import.meta.resolve('tsx');
-  } catch {
+  } catch (err) {
+    noteExpectedError('supervisor:tsx-resolve', err);
     return 'tsx';
   }
 }
@@ -86,8 +88,9 @@ export function createSupervisor(opts: SupervisorOptions): Supervisor {
       log(`worker pid ${pid} exited (code=${code ?? 'null'}, signal=${signal ?? 'null'})`);
       try {
         recordEvent(opts.db, { type: 'WORKER_EXITED', workerPid: pid, serverPid: process.pid, payload: { pid, code, signal, held } });
-      } catch {
+      } catch (err) {
         /* the DB may be closing with the server */
+        noteExpectedError('supervisor:worker-exit-event', err);
       }
       if (child === c) child = null;
       if (!held && !closed) {

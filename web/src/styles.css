@@ -577,6 +577,15 @@ h1, h2, h3, p { margin: 0; }
 }
 .check-row input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--gold); cursor: pointer; }
 
+fieldset.segmented,
+fieldset.deploy-grid,
+fieldset.filmstrip-scroll {
+  margin: 0;
+  min-inline-size: 0;
+}
+fieldset.filmstrip-scroll { border: 0; }
+.node-outline-select { max-width: 190px; }
+
 .segmented {
   display: inline-flex; padding: 2px; border-radius: 6px;
   background: var(--bg-inset); border: 1px solid var(--border);

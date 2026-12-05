@@ -153,7 +153,7 @@ const PRAGMAS = [
   'foreign_keys = ON',
 ] as const;
 
-export const MOCK_SCHEMA_SQL = `
+const MOCK_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS game (
   id                         INTEGER PRIMARY KEY CHECK (id = 1),
   version                    INTEGER NOT NULL DEFAULT 1,

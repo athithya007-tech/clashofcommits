@@ -3,6 +3,7 @@
  */
 import { useEffect, useState } from 'react';
 import { api, type EngineEvent, type EventType, type RunSummary, type SystemStatus } from './api';
+import { noteExpectedError } from '../../shared/errors';
 
 const ALL_EVENT_TYPES: readonly EventType[] = [
   'RUN_CREATED', 'RUN_DEDUPLICATED', 'RUN_STARTED', 'RUN_WAITING', 'RUN_RESUMED', 'RUN_PAUSED', 'RUN_CANCELLED',
@@ -99,8 +100,9 @@ export function subscribeStream(runId: string | 'all', handlers: StreamHandlers)
     try {
       const parsed = JSON.parse((raw as MessageEvent<string>).data) as SystemStatus;
       handlers.onSystem?.(parsed);
-    } catch {
+    } catch (err) {
       // ignore malformed SSE data
+      noteExpectedError('sse:system-parse', err);
     }
   });
 
@@ -112,8 +114,9 @@ export function subscribeStream(runId: string | 'all', handlers: StreamHandlers)
       const numericId = Number(me.lastEventId) || ev.id;
       if (numericId > lastEventId) lastEventId = numericId;
       handlers.onEvent?.(ev);
-    } catch {
+    } catch (err) {
       // ignore malformed SSE data
+      noteExpectedError('sse:system-parse', err);
     }
   };
 
@@ -176,8 +179,9 @@ export function useSystemStream(): SystemStreamState {
           const active = runs.find((r) => ACTIVE_STATUSES.has(r.status)) ?? null;
           setActiveRun(active);
         })
-        .catch(() => {
+        .catch((err) => {
           // keep last known activeRun
+          noteExpectedError('sse:active-run-poll', err);
         });
     };
 

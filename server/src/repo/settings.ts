@@ -1,8 +1,9 @@
 /** Settings, alert deliveries (§8.4) and the demo reset (§8.3). Part of the repo layer (see ../repo.ts). */
-import { type Guardrails, type WorkflowDef } from '../../../shared/types';
+import type { Guardrails, WorkflowDef } from '../../../shared/types';
+import { noteExpectedError } from '../../../shared/errors';
 import { withImmediateTx, type DB } from '../db';
 import { appendEvent, enqueueAlert } from './core';
-import { type WebhookDeliveryRow } from './rows';
+import type { WebhookDeliveryRow } from './rows';
 import { createWorkflow, publishWorkflow } from './workflows';
 
 // ---------------------------------------------------------------------------
@@ -102,17 +103,24 @@ export function resetDemo(
   db: DB, templates: { id: string; name: string; definition: WorkflowDef; guardrails: Guardrails }[], now: number = Date.now(),
 ): string[] {
   const ids = withImmediateTx(db, () => {
-    for (const t of ['webhook_deliveries', 'execution_events', 'action_intents', 'step_executions', 'raid_iterations',
-      'workflow_runs', 'chaos_flags', 'schedules', 'workflow_versions', 'workflows']) {
-      db.prepare(`DELETE FROM ${t}`).run();
-    }
+    db.prepare('DELETE FROM webhook_deliveries').run();
+    db.prepare('DELETE FROM execution_events').run();
+    db.prepare('DELETE FROM action_intents').run();
+    db.prepare('DELETE FROM step_executions').run();
+    db.prepare('DELETE FROM raid_iterations').run();
+    db.prepare('DELETE FROM workflow_runs').run();
+    db.prepare('DELETE FROM chaos_flags').run();
+    db.prepare('DELETE FROM schedules').run();
+    db.prepare('DELETE FROM workflow_versions').run();
+    db.prepare('DELETE FROM workflows').run();
     return templates.map((t) => createWorkflow(db, { id: `wf_${t.id}`, name: t.name, draft: t.definition, guardrails: t.guardrails }, now).id);
   });
   for (const id of ids) {
     try {
       publishWorkflow(db, id, now);
-    } catch {
+    } catch (err) {
       /* an invalid template stays a draft */
+      noteExpectedError('settings:publish-template', err);
     }
   }
   return ids;

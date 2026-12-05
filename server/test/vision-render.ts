@@ -122,7 +122,9 @@ export function render(screen: ScreenId, s: RenderState = {}): Canvas {
         .rect({ x: 800, y: 380, w: 140, h: 70 }, 'ORANGE')
         .rect({ x: 20, y: 460, w: 140, h: 60 }, 'RED');
       const full = s.collectors ?? [true, true, false];
-      COLLECTOR_RECTS.forEach((r, i) => c.rect(r, full[i] ? 'PURPLE' : 'GREY'));
+      for (let i = 0; i < COLLECTOR_RECTS.length; i++) {
+        c.rect(COLLECTOR_RECTS[i]!, full[i] ? 'PURPLE' : 'GREY');
+      }
       break;
     }
     case 'IN_BATTLE':

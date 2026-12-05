@@ -10,6 +10,7 @@ import type { Server } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { GameChaosState, type SystemStatus } from '../../shared/types';
+import { noteExpectedError } from '../../shared/errors';
 import { validateMockUrl } from '../../shared/url';
 import { createOutbox } from './alerts/outbox';
 import { bootRecovery } from './boot';
@@ -90,7 +91,8 @@ export function createApi(deps: ApiDeps): Api {
         body: init.body === undefined ? null : JSON.stringify(init.body),
         signal: AbortSignal.timeout(GAME_TIMEOUT_MS),
       });
-    } catch {
+    } catch (err) {
+      noteExpectedError('api:game-proxy', err);
       throw new HttpError(502, 'GAME_UNREACHABLE', 'game service is unreachable');
     }
   }
@@ -106,7 +108,8 @@ export function createApi(deps: ApiDeps): Api {
       const g = JSON.parse(readFileSync(guardianFile, 'utf8')) as { guardianPid: number; server: { starts: number }; game: { starts: number } };
       process.kill(g.guardianPid, 0);
       return { pid: g.guardianPid, serverStarts: g.server.starts, gameStarts: g.game.starts };
-    } catch {
+    } catch (err) {
+      noteExpectedError('api:guardian-status', err);
       return null;
     }
   }
@@ -129,8 +132,8 @@ export function createApi(deps: ApiDeps): Api {
       const r = await fetch(`${mockUrl}/admin/chaos`, { signal: AbortSignal.timeout(800) });
       const p = GameChaosState.safeParse(await r.json());
       if (p.success) gameChaos = p.data;
-    } catch {
-      /* game down */
+    } catch (err) {
+      noteExpectedError('api:refresh-game-chaos', err);
     }
     system = {
       server: { pid: process.pid, bootCount: deps.boot.bootCount, bootedAt: deps.boot.bootedAt },
@@ -169,6 +172,9 @@ export function createApi(deps: ApiDeps): Api {
   const ctx: RouteCtx = {
     db, supervisor, mockUrl, framesDir, guardianFile, killServer, refreshSystem, game, relay, ...buildLookups(db),
   };
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, pid: process.pid });
+  });
   registerWorkflowRoutes(app, ctx);
   registerRunRoutes(app, ctx);
   registerChaosRoutes(app, ctx);
@@ -214,8 +220,8 @@ export async function main(): Promise<void> {
   const supervisor = createSupervisor({ db });
   supervisor.start();
   const api = createApi({ db, supervisor, mockUrl, boot });
-  await api.refreshSystem().catch(() => undefined);
-  setInterval(() => void api.refreshSystem().catch(() => undefined), 1000);
+  await api.refreshSystem().catch((err) => noteExpectedError('api:boot-refresh', err));
+  setInterval(() => void api.refreshSystem().catch((err) => noteExpectedError('api:poll-refresh', err)), 1000);
   createOutbox({ db }).start();
   createScheduler({ db }).start();
   const port = Number(process.env.API_PORT ?? 4000);

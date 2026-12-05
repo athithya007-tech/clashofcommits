@@ -10,6 +10,7 @@ import { newQuickJSWASMModuleFromVariant, newVariant, shouldInterruptAfterDeadli
 import releaseSync from '@jitl/quickjs-wasmfile-release-sync';
 import { z } from 'zod';
 import type { SandboxErrorClass, SandboxResult, ScriptInput } from '../../../shared/types';
+import { noteExpectedError } from '../../../shared/errors';
 
 // lib is ES2023 without DOM, so the WebAssembly global is untyped here; declare the one constructor we use.
 declare const WebAssembly: { Memory: new (d: { initial: number; maximum: number }) => object };
@@ -99,8 +100,16 @@ export async function runScript(code: string, input: ScriptInput, timeoutMs = SA
     const c = /out of memory/i.test(message) ? 'OOM' : 'SANDBOX_CRASH';
     return fail(c, message, [], startedAt);
   } finally {
-    try { ctx?.dispose(); } catch { /* the module is discarded anyway */ }
-    try { rt?.dispose(); } catch { /* the module is discarded anyway */ }
+    try {
+      ctx?.dispose();
+    } catch (err) {
+      noteExpectedError('quickjs:dispose-ctx', err);
+    }
+    try {
+      rt?.dispose();
+    } catch (err) {
+      noteExpectedError('quickjs:dispose-rt', err);
+    }
   }
 }
 

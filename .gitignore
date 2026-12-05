@@ -24,6 +24,7 @@ AGENTS.md
 # local agent / design tooling (kept on disk, not part of the product)
 .agents/
 skills-lock.json
+.skills.json
 PRODUCT.md
 **/.impeccable/
 

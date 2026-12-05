@@ -257,6 +257,20 @@ export class ActionExecutor implements Exec, FactSource, FsmHost {
     return this.send(a, key, true);
   }
 
+  private async waitForBattleResult(key: string, observeEachTick: boolean): Promise<unknown> {
+    const start = this.d.now();
+    for (;;) {
+      if (observeEachTick) await this.observe();
+      const led = await this.d.adapter.lookupIntent(key);
+      if (!led.supported) return null;
+      if (led.found && led.entry.result !== null) return led.entry.result;
+      if (this.d.now() - start >= this.t.ledgerPollMs) {
+        throw new GameStateError(`intent ${key}: battle applied but no result after ${this.t.ledgerPollMs} ms`);
+      }
+      await this.d.sleep(this.t.pollMs);
+    }
+  }
+
   /**
    * An APPLIED BATTLE_START whose verdict came from the tap response has no result yet (the battle was still running).
    * Re-calling irreversible() for it polls the ledger until the battle resolves (§7.5: the same polling reconcile does);
@@ -265,21 +279,16 @@ export class ActionExecutor implements Exec, FactSource, FsmHost {
   private async settleBattle(row: IntentRow): Promise<IntentOutcome> {
     const out = outcomeOf(row);
     if (out.result !== null) return out;
-    const start = this.d.now();
-    for (;;) {
-      const led = await this.d.adapter.lookupIntent(row.intent_key);
-      if (!led.supported) return out;
-      if (led.found && led.entry.result !== null) return { ...out, result: led.entry.result };
-      if (this.d.now() - start >= this.t.ledgerPollMs) {
-        throw new GameStateError(`intent ${row.intent_key}: battle applied but no result after ${this.t.ledgerPollMs} ms`);
-      }
-      await this.d.sleep(this.t.pollMs);
-    }
+    const result = await this.waitForBattleResult(row.intent_key, false);
+    return result === null ? out : { ...out, result };
   }
 
   private async send(a: IrreversibleAction, key: string, mayResend: boolean): Promise<IntentOutcome> {
     const { target, points } = targetOf(a);
-    await this.ensure([a.requiredScreen]);
+    const ensured = await this.ensure([a.requiredScreen]);
+    if (a.action === 'BATTLE_START' && ensured.screen === 'HOME') {
+      throw new ResearchNeeded(`intent ${key}: returned to HOME before deploy; base is lost and no troops were spent`);
+    }
     await this.gate(target, points, a);
     const row = recordIntent(this.d.db, this.d.claim, {
       step: this.d.step, n: a.n ?? 0, action: a.action, target, points,
@@ -313,21 +322,12 @@ export class ActionExecutor implements Exec, FactSource, FsmHost {
     const led = await this.d.adapter.lookupIntent(key);
 
     if (led.supported && led.found) {
-      let result = led.entry.result;
-      if (a.action === 'BATTLE_START' && result === null) {
-        // the battle is still running in the game: wait for it, polling the ledger until there is a result
-        const start = this.d.now();
-        for (;;) {
-          obs = await this.observe();
-          const again = await this.d.adapter.lookupIntent(key);
-          if (again.supported && again.found && again.entry.result !== null) { result = again.entry.result; break; }
-          if (this.d.now() - start >= this.t.ledgerPollMs) {
-            throw new GameStateError(`intent ${key}: battle applied but no result after ${this.t.ledgerPollMs} ms`);
-          }
-          await this.d.sleep(this.t.pollMs);
-        }
-      }
-      return this.verdict(key, 'APPLIED', 'LEDGER', obs.screen, result);
+      const result =
+        a.action === 'BATTLE_START' && led.entry.result === null
+          ? await this.waitForBattleResult(key, true)
+          : led.entry.result;
+      const finalObs = a.action === 'BATTLE_START' && led.entry.result === null && this.lastObs ? this.lastObs : obs;
+      return this.verdict(key, 'APPLIED', 'LEDGER', finalObs.screen, result);
     }
 
     if (led.supported && !led.found) {
@@ -382,12 +382,7 @@ export class ActionExecutor implements Exec, FactSource, FsmHost {
   // Gate checks (§7.4)
   // -------------------------------------------------------------------------
 
-  private async gate(target: TapTarget, points: Pt[], a: IrreversibleAction | null): Promise<void> {
-    this.guard('FORBIDDEN_TARGET', !FORBIDDEN_TARGETS.includes(target), `target ${target}`);
-
-    let obs = this.d.now() - this.lastObsAt < FRESH_MS && this.lastObs ? this.lastObs : await this.observe();
-
-    // ZERO_GEM_SPEND_LOCK: never act on a GEM_CONFIRM screen except to cancel; gems never below the baseline
+  private async enforceZeroGemSpend(obs: Observation, target: TapTarget): Promise<void> {
     const ctx = this.d.getCtx();
     if (obs.screen === 'GEM_CONFIRM' && target !== 'GEM_CANCEL') {
       this.decide('ZERO_GEM_SPEND_LOCK', false, `GEM_CONFIRM showing; ${target} blocked, cancelling`);
@@ -400,20 +395,31 @@ export class ActionExecutor implements Exec, FactSource, FsmHost {
     const gems = ctx.village?.gems;
     const gemsOk = ctx.gemsAtStart === null || gems === undefined || gems >= ctx.gemsAtStart;
     this.guard('ZERO_GEM_SPEND_LOCK', gemsOk, `gems ${gems ?? '?'} vs baseline ${ctx.gemsAtStart ?? '?'}`);
+  }
 
-    // PRE_ACTION_SCREEN_ASSERTION: a fresh observation shows the button's screen (or requiredScreen)
+  private async ensureOnAllowedScreen(obs: Observation, target: TapTarget, a: IrreversibleAction | null): Promise<Observation> {
     const allowed: ScreenId[] = [...BUTTONS[target].screens, ...(a ? [a.requiredScreen] : [])];
-    if (!allowed.includes(obs.screen)) {
+    let current = obs;
+    if (!allowed.includes(current.screen)) {
       try {
         await this.ensure(allowed);
       } catch (e) {
         if (!(e instanceof GameStateError)) throw e;
       }
-      obs = await this.observe();
+      current = await this.observe();
     }
-    const onScreen = allowed.includes(obs.screen);
-    this.decide('PRE_ACTION_SCREEN_ASSERTION', onScreen, `${target} needs ${allowed.join('|')}, saw ${obs.screen}`);
-    if (!onScreen) throw new GameStateError(`${target}: expected ${allowed.join('|')} but the screen is ${obs.screen}`);
+    const onScreen = allowed.includes(current.screen);
+    this.decide('PRE_ACTION_SCREEN_ASSERTION', onScreen, `${target} needs ${allowed.join('|')}, saw ${current.screen}`);
+    if (!onScreen) throw new GameStateError(`${target}: expected ${allowed.join('|')} but the screen is ${current.screen}`);
+    return current;
+  }
+
+  private async gate(target: TapTarget, points: Pt[], a: IrreversibleAction | null): Promise<void> {
+    this.guard('FORBIDDEN_TARGET', !FORBIDDEN_TARGETS.includes(target), `target ${target}`);
+
+    const initialObs = this.d.now() - this.lastObsAt < FRESH_MS && this.lastObs ? this.lastObs : await this.observe();
+    await this.enforceZeroGemSpend(initialObs, target);
+    const obs = await this.ensureOnAllowedScreen(initialObs, target, a);
 
     // NAMED_TARGET_ONLY: button centre on the current screen, or deploy points inside FIELD for BATTLE_START
     const named = target === 'FIELD'

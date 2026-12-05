@@ -16,7 +16,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** Routes that kill processes, wipe data or inject faults. */
-export const DESTRUCTIVE_ROUTE = /^\/api\/(server\/kill|worker\/(kill|stop)|demo\/reset|game\/(reset|restart-app|chaos)|judge|chaos\/)/;
+const DESTRUCTIVE_ROUTE = /^\/api\/(server\/kill|worker\/(kill|stop)|demo\/reset|game\/(reset|restart-app|chaos)|judge|chaos\/)/;
 /** Sensitive admin/chaos/alert-config routes guarded when RAIDLEDGER_ADMIN_TOKEN is configured. */
 const SENSITIVE_ADMIN_ROUTE = /^\/api\/(server\/kill|worker\/(kill|stop)|demo\/reset|game\/(reset|restart-app|chaos)|judge|chaos\/|settings\/alerts)/;
 /** Expensive routes (child-process WASM sandbox and queueing runs). */
@@ -30,9 +30,13 @@ export function securityHeaders(): RequestHandler {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     // The API serves JSON, PNG frames and SSE only: nothing it returns may run script or be framed.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    );
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   };
 }

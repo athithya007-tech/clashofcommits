@@ -14,6 +14,7 @@
  * This is the ONLY worker-side file allowed to call the game's `/admin/` endpoints (A-T-ISO, SEC-8).
  */
 import type { ChaosEffect, ChaosPoint, NodeKind } from '../../../shared/types';
+import { noteExpectedError } from '../../../shared/errors';
 import { withImmediateTx, type DB } from '../db';
 import { appendLeaseEvent, takeChaosFlag, type LeaseCtx } from '../repo';
 
@@ -46,8 +47,8 @@ export function defaultChaosDeps(mockUrl: string): ChaosDeps {
       if (Number.isInteger(ppid) && ppid > 0) {
         try {
           process.kill(ppid, 'SIGKILL');
-        } catch {
-          /* already gone */
+        } catch (err) {
+          noteExpectedError('chaos:kill-parent', err);
         }
       }
     },
@@ -78,8 +79,9 @@ async function networkDown(d: ChaosDeps): Promise<void> {
       body: JSON.stringify({ fault: 'NETWORK_DOWN', durationMs: JUDGE_NETWORK_DOWN_MS }),
       signal: AbortSignal.timeout(2000),
     });
-  } catch {
+  } catch (err) {
     /* the kill still happens: recovery must not depend on the fault being injected */
+    noteExpectedError('chaos:network-down', err);
   }
 }
 

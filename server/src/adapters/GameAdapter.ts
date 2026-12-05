@@ -9,7 +9,7 @@
 import { validateMockUrl } from '../../../shared/url';
 import type { ExecAdapter } from '../engine/executor';
 
-export type { ExecAdapter, LedgerLookup, TapResponse } from '../engine/executor';
+export type { LedgerLookup, TapResponse } from '../engine/executor';
 
 export const HTTP_TIMEOUT_MS = 2000;
 const DEFAULT_MOCK_URL = 'http://127.0.0.1:4010';

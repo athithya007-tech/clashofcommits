@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SandboxResult, type ScriptInput } from '../../../shared/types';
+import { noteExpectedError } from '../../../shared/errors';
 import { runScript } from './quickjs';
 
 const CHILD_KILL_MS = 2000;
@@ -25,7 +26,8 @@ function minimalChildEnv(): NodeJS.ProcessEnv {
 function tsxImport(): string {
   try {
     return import.meta.resolve('tsx');
-  } catch {
+  } catch (err) {
+    noteExpectedError('sandbox-runner:tsx-resolve', err);
     return 'tsx';
   }
 }
@@ -68,7 +70,14 @@ export function runScriptIsolated(code: string, input: ScriptInput, killMs = CHI
     child.stdin.on('error', () => { /* child exited before consuming stdin; close handler resolves */ });
     child.on('error', (e) => finish(crash(e.message, Date.now() - t0)));
     child.on('close', (codeNum) => {
-      const parsed = (() => { try { return SandboxResult.safeParse(JSON.parse(out)); } catch { return null; } })();
+      const parsed = (() => {
+        try {
+          return SandboxResult.safeParse(JSON.parse(out));
+        } catch (err) {
+          noteExpectedError('sandbox-runner:parse-stdout', err);
+          return null;
+        }
+      })();
       if (parsed?.success) finish(parsed.data);
       else finish(crash(`sandbox child exited (${codeNum ?? 'signal'}) without a result`, Date.now() - t0));
     });

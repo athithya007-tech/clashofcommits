@@ -1,5 +1,5 @@
 /** Row types: snake_case mirrors of the engine.db columns (§5.1). Part of the repo layer (see ../repo.ts). */
-import { type AlertKind, type ChaosEffect, type ChaosPoint, type DeliveryStatus, type ErrorClass, type EventType, type IntentAction, type IntentStatus, type NodeKind, type RaidStatus, type RunStatus, type StepStatus, type TapTarget, type TriggerKind, type VerdictSource, type WaitReason } from '../../../shared/types';
+import type { AlertKind, ChaosEffect, ChaosPoint, DeliveryStatus, ErrorClass, EventType, IntentAction, IntentStatus, NodeKind, RaidStatus, RunStatus, StepStatus, TapTarget, TriggerKind, VerdictSource, WaitReason } from '../../../shared/types';
 
 // ---------------------------------------------------------------------------
 // Row types (snake_case = columns of §5.1)

@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PACE } from '../../shared/game-contract';
 import type { ChaosPoint, NodeKind } from '../../shared/types';
+import { noteExpectedError } from '../../shared/errors';
 import { defaultMockUrl } from './adapters/GameAdapter';
 import { MockGameAdapter } from './adapters/MockGameAdapter';
 import { dataDir, openEngineDb, type DB } from './db';
@@ -76,8 +77,14 @@ function frameStore(dir: string): (png: Buffer, sha: string) => void {
     try {
       writeFileSync(tmp, png);
       renameSync(tmp, file);
-    } catch {
-      try { rmSync(tmp, { force: true }); } catch { /* best-effort cleanup */ }
+    } catch (err) {
+      noteExpectedError('worker:write-frame', err);
+      try {
+        rmSync(tmp, { force: true });
+      } catch (rmErr) {
+        /* best-effort cleanup */
+        noteExpectedError('worker:cleanup-frame-tmp', rmErr);
+      }
       /* frames are evidence, not state: a failed write never fails a step */
     }
   };
@@ -116,8 +123,9 @@ async function runClaim(db: DB, claim: Claim, cfg: WorkerConfig, chaos?: ChaosHo
   const hb = setInterval(() => {
     try {
       if (heartbeat(db, claim, Date.now(), cfg.leaseTtlMs) === 'FENCED') fenced = true;
-    } catch {
+    } catch (err) {
       /* a busy DB skips one beat; the TTL covers it */
+      noteExpectedError('worker:heartbeat', err);
     }
   }, cfg.heartbeatMs);
   try {
@@ -128,7 +136,7 @@ async function runClaim(db: DB, claim: Claim, cfg: WorkerConfig, chaos?: ChaosHo
 }
 
 function log(msg: string, fields: Record<string, unknown> = {}): void {
-  process.stdout.write(JSON.stringify({ t: new Date().toISOString(), svc: 'worker', pid: process.pid, msg, ...fields }) + '\n');
+  process.stdout.write(`${JSON.stringify({ t: new Date().toISOString(), svc: 'worker', pid: process.pid, msg, ...fields })}\n`);
 }
 
 /** Die with the server (§7.1): IPC disconnect, plus the PARENT_PID check every HEARTBEAT_MS. */
@@ -154,8 +162,9 @@ export async function main(chaos?: ChaosHook): Promise<never> {
   bindToParent(cfg.heartbeatMs, () => {
     try {
       touchWorker(db, me.workerId);
-    } catch {
+    } catch (err) {
       /* next beat */
+      noteExpectedError('worker:pulse', err);
     }
   });
   registerWorker(db, me);

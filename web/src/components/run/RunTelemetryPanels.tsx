@@ -164,7 +164,8 @@ export function FrameFilmstrip({
         <h2>Captured Frames (Time Machine)</h2>
         <span className="mono muted">{capturedFrames.length} frames · click any frame to inspect with X-Ray</span>
       </div>
-      <div className="filmstrip-scroll" role="group" aria-label="Captured game frames">
+      <fieldset className="filmstrip-scroll" aria-label="Captured game frames">
+        <legend className="sr-only">Captured game frames</legend>
         <button
           type="button"
           className={`frame-thumb frame-thumb-live${selectedFrameKey === null ? ' is-selected' : ''}`}
@@ -193,7 +194,7 @@ export function FrameFilmstrip({
             </span>
           </button>
         ))}
-      </div>
+      </fieldset>
     </div>
   );
 }
@@ -214,7 +215,8 @@ export function EventTimelinePanel({
           <h2>Live SSE Event Timeline</h2>
           <span className="mono muted">{filteredEvents.length} events</span>
         </div>
-        <div className="segmented" role="group" aria-label="Filter event types">
+        <fieldset className="segmented" aria-label="Filter event types">
+          <legend className="sr-only">Filter event types</legend>
           {(
             [
               ['all', 'All'],
@@ -235,7 +237,7 @@ export function EventTimelinePanel({
               {label}
             </button>
           ))}
-        </div>
+        </fieldset>
       </div>
 
       <div className="timeline-scroll">

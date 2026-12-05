@@ -12,6 +12,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { noteExpectedError } from '../shared/errors';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BACKOFF_START_MS = 500;
@@ -39,7 +40,8 @@ function nextBackoff(current: number, uptimeMs: number): { delay: number; next: 
 function tsxImport(): string {
   try {
     return import.meta.resolve('tsx');
-  } catch {
+  } catch (err) {
+    noteExpectedError('guardian:tsx-resolve', err);
     return 'tsx';
   }
 }

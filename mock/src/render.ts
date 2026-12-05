@@ -73,23 +73,34 @@ const MINI_FONT: Record<string, readonly [string, string, string, string, string
   ' ': ['000', '000', '000', '000', '000'],
 };
 
+function renderBitmapGlyphs(
+  rows: readonly string[],
+  gx: number,
+  gy: number,
+  cell: number,
+  fill: string,
+  out: string[],
+): void {
+  for (let r = 0; r < 5; r++) {
+    const row = rows[r];
+    if (!row) continue;
+    for (let c = 0; c < 3; c++) {
+      if (row[c] === '1') {
+        out.push(`<rect x="${gx + c * cell}" y="${gy + r * cell}" width="${cell}" height="${cell}" fill="${fill}"/>`);
+      }
+    }
+  }
+}
+
 function renderMiniLabel(text: string, x: number, y: number, cell: number, fill: string): string {
   const upper = text.toUpperCase();
   const parts: string[] = [];
   const step = cell * 4;
   for (let i = 0; i < upper.length; i++) {
-    const ch = upper[i]!;
-    const rows = MINI_FONT[ch];
+    const ch = upper[i];
+    const rows = ch ? MINI_FONT[ch] : undefined;
     if (!rows) continue;
-    const gx = x + i * step;
-    for (let r = 0; r < 5; r++) {
-      const row = rows[r]!;
-      for (let c = 0; c < 3; c++) {
-        if (row[c] === '1') {
-          parts.push(`<rect x="${gx + c * cell}" y="${y + r * cell}" width="${cell}" height="${cell}" fill="${fill}"/>`);
-        }
-      }
-    }
+    renderBitmapGlyphs(rows, x + i * step, y, cell, fill, parts);
   }
   return parts.join('');
 }
@@ -111,18 +122,7 @@ function renderOcrNumber(regionId: RegionId, value: number): string {
   const rects: string[] = [];
   for (let slot = 0; slot < str.length; slot++) {
     const d = str[slot] as Digit;
-    const rows = DIGIT_FONT[d];
-    const gx = region.x + GLYPH_ADVANCE * slot;
-    for (let r = 0; r < 5; r++) {
-      const row = rows[r]!;
-      for (let c = 0; c < 3; c++) {
-        if (row[c] === '1') {
-          rects.push(
-            `<rect x="${gx + c * GLYPH_CELL}" y="${region.y + r * GLYPH_CELL}" width="${GLYPH_CELL}" height="${GLYPH_CELL}" fill="${PALETTE.WHITE}"/>`,
-          );
-        }
-      }
-    }
+    renderBitmapGlyphs(DIGIT_FONT[d], region.x + GLYPH_ADVANCE * slot, region.y, GLYPH_CELL, PALETTE.WHITE, rects);
   }
   return rects.join('');
 }
@@ -613,7 +613,7 @@ function renderOverlaySvg(overlay: OverlayId): string {
 // Public API
 // ---------------------------------------------------------------------------
 
-export function renderScreenSvg(state: GameState, village: VillageState): string {
+function renderScreenSvg(state: GameState, village: VillageState): string {
   let body: string;
   switch (state.screen) {
     case 'HOME':

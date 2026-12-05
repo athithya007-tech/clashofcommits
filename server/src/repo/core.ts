@@ -1,10 +1,10 @@
 /** Shared transaction internals: worker identity, lease events, ids/keys, the event log, the alert outbox and fencing. Part of the repo layer (see ../repo.ts). */
 import { createHash } from 'node:crypto';
 import { nanoid } from 'nanoid';
-import { type AlertKind, type EventType, type Guardrails, type WorkflowDef } from '../../../shared/types';
-import { type DB } from '../db';
+import type { AlertKind, EventType, Guardrails, WorkflowDef } from '../../../shared/types';
+import type { DB } from '../db';
 import { InvalidTransitionOrFenced } from './errors';
-import { type RunRow } from './rows';
+import type { RunRow } from './rows';
 
 // ---------------------------------------------------------------------------
 // Identity, leases
@@ -167,8 +167,6 @@ export function assertLease(db: DB, ctx: LeaseCtx): RunRow {
   }
   return run;
 }
-
-export const RELEASE_LEASE = 'lease_owner = NULL, lease_expires_at = NULL';
 
 export function workflowName(db: DB, workflowId: string): string | null {
   return (db.prepare(`SELECT name FROM workflows WHERE id = ?`).pluck().get(workflowId) as string | undefined) ?? null;

@@ -5,5 +5,5 @@ import { createSupervisor } from '../../src/supervisor';
 const db = openEngineDb();
 const sup = createSupervisor({ db, stdio: 'ignore', log: () => {} });
 const pid = sup.start();
-process.stdout.write(JSON.stringify({ parentPid: process.pid, workerPid: pid }) + '\n');
+process.stdout.write(`${JSON.stringify({ parentPid: process.pid, workerPid: pid })}\n`);
 setInterval(() => {}, 1000);

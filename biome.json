@@ -1,0 +1,59 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": {
+    "includes": [
+      "server/**/*.ts",
+      "mock/**/*.ts",
+      "shared/**/*.ts",
+      "scripts/**/*.ts",
+      "web/src/**/*.ts",
+      "web/src/**/*.tsx",
+      "web/index.html",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/data",
+      "!**/.agents",
+      "!**/.claude",
+      "!**/mock/test/fixtures"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "trailingCommas": "all",
+      "semicolons": "always"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "off"
+      }
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        "preset": "recommended"
+      },
+      "complexity": {
+        "preset": "recommended"
+      },
+      "security": {
+        "preset": "recommended"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        "preset": "recommended"
+      }
+    }
+  }
+}

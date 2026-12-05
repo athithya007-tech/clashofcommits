@@ -4,20 +4,20 @@
  */
 import type { BaseScreenId, ButtonId, OverlayId, TargetId } from './state';
 
-export interface Rect {
+interface Rect {
   x: number;
   y: number;
   w: number;
   h: number;
 }
 
-export interface ButtonDef {
+interface ButtonDef {
   id: TargetId;
   screens: readonly (BaseScreenId | OverlayId)[];
   rect: Rect;
 }
 
-export const BUTTON_RECTS: Record<TargetId, ButtonDef> = {
+const BUTTON_RECTS: Record<TargetId, ButtonDef> = {
   HOME_ATTACK: { id: 'HOME_ATTACK', screens: ['HOME'], rect: { x: 20, y: 450, w: 120, h: 60 } },
   HOME_ARMY: { id: 'HOME_ARMY', screens: ['HOME'], rect: { x: 180, y: 450, w: 120, h: 60 } },
   HOME_WALL: { id: 'HOME_WALL', screens: ['HOME'], rect: { x: 820, y: 450, w: 120, h: 60 } },
@@ -48,7 +48,7 @@ const SINGLE_TAP_BUTTONS: readonly ButtonId[] = [
   'GEM_CANCEL',
 ];
 
-export function inRect(x: number, y: number, r: Rect): boolean {
+function inRect(x: number, y: number, r: Rect): boolean {
   return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 

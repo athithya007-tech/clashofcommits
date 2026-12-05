@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   EMPTY_RUN_CONTEXT,
-  Guardrails,
+  type Guardrails,
   WorkflowTemplate,
   type NodeKind,
   type WorkflowDef,

@@ -10,6 +10,7 @@
  * until it merges, `fallbackFormat` below applies the same §9.8 colours and limits.
  * All DB writes go through repo.ts in their own tx; no await happens inside one.
  */
+import { noteExpectedError } from '../../../shared/errors';
 import { AlertInput, type AlertKind, type DiscordBody } from '../../../shared/types';
 import type { DB } from '../db';
 import { dueDeliveries, getSetting, recordDeliveryOutcome, type DeliveryOutcome, type WebhookDeliveryRow } from '../repo';
@@ -28,7 +29,7 @@ const DISCORD_PREFIXES = ['https://discord.com/api/webhooks/', 'https://discorda
 /** SEC-9: only HTTPS Discord webhook URLs are ever POSTed to (no SSRF to loopback/private hosts via the env var). */
 export const isDiscordWebhook = (u: string): boolean => DISCORD_PREFIXES.some((p) => u.startsWith(p));
 
-export function webhookUrl(db: DB): string | null {
+function webhookUrl(db: DB): string | null {
   const url = process.env.DISCORD_WEBHOOK_URL || getSetting<string>(db, WEBHOOK_SETTING) || null;
   return url && isDiscordWebhook(url) ? url : null;
 }
@@ -83,7 +84,9 @@ export function retryAfterMs(bodyText: string, header: string | null): number {
   try {
     const v = (JSON.parse(bodyText) as { retry_after?: unknown }).retry_after;
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.ceil(v * 1000);
-  } catch { /* not JSON */ }
+  } catch (err) {
+    noteExpectedError('outbox:retry-after-json', err);
+  }
   const h = header === null ? NaN : Number(header);
   return Number.isFinite(h) && h >= 0 ? Math.ceil(h * 1000) : 5000;
 }
@@ -141,7 +144,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       const res = await doFetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
-      const text = await res.text().catch(() => '');
+      const text = await res.text().catch((err) => {
+        noteExpectedError('outbox:read-body', err);
+        return '';
+      });
       return classifyResponse(row, res.status, text, res.headers.get('retry-after'), now());
     } catch (e) {
       return transientFailure(row, null, `network: ${e instanceof Error ? e.message : String(e)}`, now());

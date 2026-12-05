@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WorkflowTemplate } from '../shared/types';
+import { noteExpectedError } from '../shared/errors';
 import { openEngineDb } from '../server/src/db';
 import { createWorkflow, publishWorkflow } from '../server/src/repo';
 
@@ -76,8 +77,9 @@ function seedTemplates(db: ReturnType<typeof openEngineDb>, templatesDir: string
     );
     try {
       publishWorkflow(db, tpl.id, now);
-    } catch {
+    } catch (err) {
       // invalid draft remains unpublished
+      noteExpectedError('reset:publish-template', err);
     }
     seeded.push(`${tpl.id} (${file})`);
   }

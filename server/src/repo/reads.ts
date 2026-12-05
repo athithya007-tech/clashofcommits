@@ -1,8 +1,8 @@
 /** Read models (events), worker + boot bookkeeping, and one-shot engine chaos flags. Part of the repo layer (see ../repo.ts). */
-import { type ChaosEffect, type ChaosPoint, type EventType, type NodeKind } from '../../../shared/types';
+import type { ChaosEffect, ChaosPoint, EventType, NodeKind } from '../../../shared/types';
 import { withImmediateTx, type DB } from '../db';
 import { appendEvent, type EventInput, type WorkerIdent } from './core';
-import { type ChaosFlagRow, type EventRow } from './rows';
+import type { ChaosFlagRow, EventRow } from './rows';
 
 // ---------------------------------------------------------------------------
 // Events (reads)
