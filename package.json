@@ -1,0 +1,55 @@
+{
+  "name": "raidledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Unbreakable visual raid automation engine: n8n-style workflows that survive crashes, disconnects and popups",
+  "keywords": [
+    "workflow-engine",
+    "durable-execution",
+    "game-automation",
+    "react-flow",
+    "sqlite",
+    "quickjs",
+    "idempotency",
+    "typescript"
+  ],
+  "homepage": "https://github.com/rknishanth152-lgtm/raidledger#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rknishanth152-lgtm/raidledger.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rknishanth152-lgtm/raidledger/issues"
+  },
+  "workspaces": [
+    "server",
+    "mock",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "demo": "tsx scripts/guardian.ts",
+    "demo:fresh": "tsx scripts/reset.ts && tsx scripts/guardian.ts",
+    "dev": "concurrently -k -n demo,web -c blue,green \"npm:demo\" \"npm:dev:web\"",
+    "dev:mock": "tsx mock/src/server.ts",
+    "dev:api": "tsx server/src/api.ts",
+    "dev:web": "npm run dev -w web",
+    "worker": "tsx server/src/worker.ts",
+    "test": "npm test -w server -w mock -w web",
+    "typecheck": "tsc -p server/tsconfig.json && tsc -p mock/tsconfig.json && tsc -p web/tsconfig.json",
+    "reset": "tsx scripts/reset.ts",
+    "verify": "tsx scripts/verify.ts",
+    "judge": "tsx scripts/judge.ts",
+    "build": "npm run build -w web",
+    "start": "tsx scripts/start.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "concurrently": "^10.0.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0"
+  }
+}

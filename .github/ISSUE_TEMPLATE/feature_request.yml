@@ -1,0 +1,16 @@
+name: Feature request
+description: A new block, recovery behaviour or Studio improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to automate or recover from?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it should work, and how it keeps the no-repeat and no-gem guarantees.

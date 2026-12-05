@@ -1,0 +1,32 @@
+node_modules/
+dist/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+.env
+.env.*
+!.env.example
+# impeccable runtime captures (working material, not shipped)
+**/.impeccable/review/
+**/.impeccable/mocks/
+**/.impeccable/questions/
+**/.impeccable/config.local.json
+*.tsbuildinfo
+
+# local AI agent config
+CLAUDE.md
+AGENTS.md
+.claude/
+
+# local agent / design tooling (kept on disk, not part of the product)
+.agents/
+skills-lock.json
+PRODUCT.md
+**/.impeccable/
+
+# OS junk
+.DS_Store
+Thumbs.db
